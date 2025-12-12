@@ -97,6 +97,8 @@
 		"password": "Password",
 		"youraccounts": "Your accounts",
 		"clickto": "Click account to login",
+		"editorder": "Edit order",
+		"done": "Done",
 		"needcreate": "You need to create or save an account before you can log in!",
 		"upload": "Import your Qortal backup file",
 		"howlogin": "How would you like to log in?",
@@ -106,7 +108,7 @@
 		"qora": "QORA address seed",
 		"backup": "Qortal backup file",
 		"decrypt": "Decrypt backup file",
-		"save": "Save in this browser.",
+		"save": "Remember this account.",
 		"prepare": "Preparing Your Account...",
 		"areyousure": "Are you sure you want to REMOVE this ACCOUNT from SAVED ACCOUNTS? (If removed and no backup file exists, account could be lost forever! ENSURE YOU HAVE A BACKUP FILE FOR THIS ACCOUNT BEFORE DOING THIS!)",
 		"error1": "Backup file must be valid JSON",
@@ -248,6 +250,7 @@
 		"balance": "Balance",
 		"balances": "YOUR WALLET BALANCES",
 		"update": "UPDATE WALLET BALANCES",
+		"noRegisteredName": "No Registered Name",
 		"view": "View",
 		"all": "All",
 		"page": "Page"
@@ -531,7 +534,10 @@
 		"nchange45": "On pressing confirm, the Update Name request will be sent!",
 		"nchange46": "Name Sale History",
 		"nchange47": "Name Update Successful!",
-		"nchange48": "Warning! If you update your Name, you will forfeit the resources associated with the original Name. In other words, you will lose ownership of the content under the original Name on QDN. Proceed with caution!"
+		"nchange48": "Warning! If you update your Name, you will forfeit the resources associated with the original Name. In other words, you will lose ownership of the content under the original Name on QDN. Proceed with caution!",
+		"nchange49": "Name cannot look like a QORT address.",
+		"nchange50": "Primary name cannot be changed. Qortal UI can set a different active name that Q-Apps use as primary.",
+		"nchange51": "Cannot sell the primary name while you own other names."
 	},
 	"websitespage": {
 		"schange1": "Browse Websites",
@@ -686,7 +692,9 @@
 		"pchange23": "Transaction successful!",
 		"pchange24": "Unable to sign and process transaction",
 		"pchange25": "Choose File",
-		"pchange26": "Uploading data... this can take some time..."
+		"pchange26": "Uploading data... this can take some time...",
+		"maxSize": "Maximum file size is 2 GB per file.",
+		"maxSizePublic": "Public node limit is 500 MB per file. Use a local node for larger files."
 	},
 	"browserpage": {
 		"bchange1": "Forward",
@@ -783,7 +791,6 @@
 		"cchange12": "Owner",
 		"cchange13": "Action",
 		"cchange14": "This account has not blocked any users.",
-		"cchange15": "No Registered Name",
 		"cchange16": "Successfully unblocked this user.",
 		"cchange17": "Error occurred when trying to unblock this user. Please try again!",
 		"cchange18": "unblock",
@@ -873,7 +880,9 @@
 		"cchange111": "GIF UPLOAD",
 		"cchange112": "ATTACHMENT UPLOAD",
 		"cchange113": "FILE UPLOAD",
-		"cchange114": "Write something ..."
+		"cchange114": "Write something ...",
+		"cchange115": "Select group by ID",
+		"readOnlyGroup": "Join this group to send messages."
 	},
 	"welcomepage": {
 		"wcchange1": "Welcome to Q-Chat",
@@ -884,13 +893,17 @@
 		"wcchange6": "Send",
 		"wcchange7": "Invalid Name / Address, Check the name / address and retry...",
 		"wcchange8": "Message Sent Successfully!",
-		"wcchange9": "Sending failed, Please retry..."
+		"wcchange9": "Sending failed, Please retry...",
+		"promotionsTitle": "Group promotions",
+		"promotionsSubtitle": "See what groups were promoted this week.",
+		"promotionsEmpty": "No active group promotions.",
+		"promotionsError": "Unable to load group promotions.",
+		"unknownGroup": "Group"
 	},
 	"blockpage": {
 		"bcchange1": "Block User",
 		"bcchange2": "Successfully blocked this user!",
 		"bcchange3": "Error occurred when trying to block this user. Please try again!",
-		"bcchange4": "No Registered Name",
 		"bcchange5": "Block User Request",
 		"bcchange6": "Are you sure to block this user?",
 		"bcchange7": "MENU",
@@ -1042,6 +1055,15 @@
 		"nchange41": "Trying to repair. Please wait...",
 		"nchange42": "Successfully Repaired LTC Wallet!",
 		"nchange43": "Error occurred when trying to repair LTC wallet. Please try again!"
+	},
+	"publicNode": {
+		"label": "Public node",
+		"warningTitle": "Public node limits features",
+		"warningBody": "Install Qortal Core for full access and privacy.",
+		"fallbackPromptTitle": "Use public node?",
+		"actionBlocked": "Not available on the public node. Connect to your own node to continue.",
+		"localLabel": "Local node",
+		"customLabel": "Custom node"
 	},
 	"transpage": {
 		"tchange1": "Transaction request",

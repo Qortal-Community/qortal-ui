@@ -1,5 +1,6 @@
 import { html, LitElement } from 'lit'
 import { render } from 'lit/html.js'
+import { repeat } from 'lit/directives/repeat.js'
 import { Epml } from '../../../epml'
 import { passiveSupport } from 'passive-events-support/src/utils'
 import { Editor, Extension } from '@tiptap/core'
@@ -12,9 +13,11 @@ import {
 	uint8ArrayToObject,
 	validateSecretKey
 } from '../components/GroupEncryption'
+import { getMyNameFromStore } from '../../utils/functions'
 import Base58 from '../../../../crypto/api/deps/Base58'
 import isElectron from 'is-electron'
 import WebWorker from 'web-worker:./computePowWorker'
+import GroupKeyWorker from 'web-worker:../components/groupKeyWorker.js'
 import StarterKit from '@tiptap/starter-kit'
 import Underline from '@tiptap/extension-underline'
 import Placeholder from '@tiptap/extension-placeholder'
@@ -80,7 +83,11 @@ class Chat extends LitElement {
 			groupInvites: { type: Array },
 			loggedInUserName: { type: String },
 			loggedInUserAddress: { type: String },
-			openDialogGroupsModal: { type: Boolean }
+			openDialogGroupsModal: { type: Boolean },
+			isSelectingChat: { type: Boolean },
+			pendingChatUrl: { type: String },
+			chatSelectionNonce: { type: Number },
+			openBlockedUserDialog: { type: Boolean }
 		}
 	}
 
@@ -126,6 +133,17 @@ class Chat extends LitElement {
 		this.loggedInUserName = ''
 		this.openDialogGroupsModal = false
 		this.uid = new ShortUniqueId()
+		this.chatHeadMetaCache = new Map()
+		this.handleSearchResultSelect = this.handleSearchResultSelect.bind(this)
+		this.handleSearchResultsClose = this.handleSearchResultsClose.bind(this)
+		this.isSelectingChat = false
+		this.pendingChatUrl = ''
+		this.boundSetActiveChatHeadUrl = this.setActiveChatHeadUrl.bind(this)
+		this.boundSetOpenPrivateMessage = this.setOpenPrivateMessage.bind(this)
+		this.chatSelectionNonce = 0
+		this.openBlockedUserDialog = false
+		this.pendingSendToName = ''
+		this.stopModalKeydown = this.stopModalKeydown.bind(this)
 	}
 
 	render() {
@@ -147,14 +165,14 @@ class Chat extends LitElement {
 						<div style="display:flex; align-items:center;gap:10px">
 							<div id="viewChat" class="create-chat" @click=${() => { this.openView(this.activeChatHeadUrl) }}>
 								<mwc-icon style="color: var(--black);">pageview</mwc-icon>
-								<vaadin-tooltip
-									for="viewChat"
-									position="top"
-									hover-delay=${200}
-									hide-delay=${1}
-									text="Switch Chat Over ID"
-								>
-								</vaadin-tooltip>
+									<vaadin-tooltip
+										for="viewChat"
+										position="top"
+										hover-delay=${200}
+										hide-delay=${1}
+										text=${get('chatpage.cchange115')}
+									>
+									</vaadin-tooltip>
 							</div>
 							<div id="goToGroup" class="create-chat" @click=${() => { this.openTabToGroupManagement() }}>
 								<mwc-icon style="color: var(--black);">group_add</mwc-icon>
@@ -167,7 +185,7 @@ class Chat extends LitElement {
 								>
 								</vaadin-tooltip>
 							</div>
-							<div id="blockedUsers" class="create-chat" @click=${() => { this.shadowRoot.querySelector('#blockedUserDialog').show() }}>
+							<div id="blockedUsers" class="create-chat" @click=${() => { this.openBlockedUserDialog = true }}>
 								<mwc-icon style="color: var(--black);">person_off</mwc-icon>
 								<vaadin-tooltip
 									for="blockedUsers"
@@ -175,6 +193,17 @@ class Chat extends LitElement {
 									hover-delay=${200}
 									hide-delay=${1}
 									text=${get('chatpage.cchange3')}
+								>
+								</vaadin-tooltip>
+							</div>
+							<div id="viewPromotions" class="create-chat" @click=${() => { this.setActiveChatHeadUrl('') }}>
+								<mwc-icon style="color: var(--black);">campaign</mwc-icon>
+								<vaadin-tooltip
+									for="viewPromotions"
+									position="top"
+									hover-delay=${200}
+									hide-delay=${1}
+									text=${translate('welcomepage.promotionsTitle') || 'Group promotions'}
 								>
 								</vaadin-tooltip>
 							</div>
@@ -186,163 +215,169 @@ class Chat extends LitElement {
 				</div>
 				<div class="chat">
 					<div id="newMessageBar" class="new-message-bar hide-new-message-bar clearfix" @click=${() => this.scrollToBottom()}>
-						<span style="flex: 1;">${translate("chatpage.cchange4")}</span>
-						<span>${translate("chatpage.cchange5")} <mwc-icon style="font-size: 16px; vertical-align: bottom;">keyboard_arrow_down</mwc-icon></span>
+						<span style="flex: 1;">${translate('chatpage.cchange4')}</span>
+						<span>${translate('chatpage.cchange5')} <mwc-icon style="font-size: 16px; vertical-align: bottom;">keyboard_arrow_down</mwc-icon></span>
 					</div>
 					<div class="chat-history">
-						${this.activeChatHeadUrl ?
-							html`${this.renderChatPage()}`
-							: this.isViewOpen ? html`${this.renderChatViewPage()}`
-							: html`${this.renderChatWelcomePage()}`
-						}
+						${this.isSelectingChat
+		? html`${this.renderChatLoading()}`
+		: this.activeChatHeadUrl
+			? html`${this.renderChatPage()}`
+			: this.isViewOpen
+				? html`${this.renderChatViewPage()}`
+				: html`${this.renderChatWelcomePage()}`
+}
 					</div>
 				</div>
 				<!-- Start Chatting Dialog -->
-				<wrapper-modal
-					.onClickFunc=${() => {
-						this.resetChatEditor();
-						this.openPrivateMessage = false;
-						this.shadowRoot.getElementById('sendTo').value = '';
-						this.userFoundModalOpen = false;
-						this.userFound = [];
-					}}
-					style=${this.openPrivateMessage ? "visibility:visible;z-index:50" : "visibility: hidden;z-index:-100;position: relative"}
-				>
-					<div style=${"position: relative"}>
-						<div class="dialog-container">
-							<div class="dialog-header" style="text-align: center">
-								<h1>${translate("chatpage.cchange1")}</h1>
-								<hr>
-							</div>
-							<p class="dialog-subheader">${translate("chatpage.cchange6")}</p>
-							<div class="search-field">
-								<input
-									type="text"
-									class="name-input"
-									?disabled=${this.isLoading}
-									id="sendTo"
-									placeholder="${translate("chatpage.cchange7")}"
-									value=${this.userSelected.name ? this.userSelected.name : ''}
-									@keypress=${() => {
-										this.userSelected = {};
-										this.requestUpdate()
-									}}
-								/>
-								${this.userSelected.name ?
-									(html`
-										<div class="user-verified">
-											<p>${translate("chatpage.cchange38")}</p>
-											<vaadin-icon icon="vaadin:check-circle-o" slot="icon"></vaadin-icon>
-										</div>
-									`)
-									: (html`
-										<vaadin-icon @click=${this.userSearch} slot="icon" icon="vaadin:open-book" class="search-icon"></vaadin-icon>
-									`)
-								}
-							</div>
-							<chat-text-editor
-								iframeId="privateMessage"
-								?hasGlobalEvents=${false}
-								placeholder="${translate("chatpage.cchange8")}"
-								.imageFile=${this.imageFile}
-								._sendMessage=${this._sendMessage}
-								.insertImage=${this.insertImage}
-								?isLoading=${this.isLoading}
-								.isLoadingMessages=${false}
-								id="messageBox"
-								.editor=${this.editor}
-								.updatePlaceholder=${(editor, value) => this.updatePlaceholder(editor, value)}
-							>
-							</chat-text-editor>
-							<div class="modal-button-row">
-								<button
-									class="modal-button-red"
-									@click=${() => {
-										this.resetChatEditor();
-										this.openPrivateMessage = false;
-									}}
-									?disabled="${this.isLoading}"
+				${this.openPrivateMessage ? html`
+					<wrapper-modal
+						.onClickFunc=${() => {
+		this.resetChatEditor()
+		this.openPrivateMessage = false
+		const sendToInput = this.shadowRoot.getElementById('sendTo')
+		if (sendToInput) sendToInput.value = ''
+		this.userFoundModalOpen = false
+		this.userFound = []
+	}}
+						style=${'visibility:visible;z-index:50'}
+					>
+						<div style=${'position: relative'}>
+							<div class="dialog-container">
+								<div class="dialog-header" style="text-align: center">
+									<h1>${translate('chatpage.cchange1')}</h1>
+									<hr>
+								</div>
+								<p class="dialog-subheader">${translate('chatpage.cchange6')}</p>
+								<div class="search-field">
+									<input
+										type="text"
+										class="name-input"
+										?disabled=${this.isLoading}
+										id="sendTo"
+										placeholder="${translate('chatpage.cchange7')}"
+										value=${this.userSelected.name ? this.userSelected.name : ''}
+										@keypress=${() => {
+		this.userSelected = {}
+		this.requestUpdate()
+	}}
+									/>
+									${this.userSelected.name ?
+		(html`
+											<div class="user-verified">
+												<p>${translate('chatpage.cchange38')}</p>
+												<vaadin-icon icon="vaadin:check-circle-o" slot="icon"></vaadin-icon>
+											</div>
+										`)
+		: (html`
+											<vaadin-icon @click=${this.userSearch} slot="icon" icon="vaadin:open-book" class="search-icon"></vaadin-icon>
+										`)
+}
+								</div>
+								<chat-text-editor
+									iframeId="privateMessage"
+									?hasGlobalEvents=${false}
+									placeholder="${translate('chatpage.cchange8')}"
+									.imageFile=${this.imageFile}
+									._sendMessage=${this._sendMessage}
+									.insertImage=${this.insertImage}
+									?isLoading=${this.isLoading}
+									.isLoadingMessages=${false}
+									id="messageBox"
+									.editor=${this.editor}
+									.updatePlaceholder=${(editor, value) => this.updatePlaceholder(editor, value)}
 								>
-									${translate("chatpage.cchange33")}
-								</button>
-								<button
-									class="modal-button"
-									@click=${() => {
-										const chatTextEditor = this.shadowRoot.getElementById('messageBox')
-										chatTextEditor.sendMessageFunc({ })
-									}}
-									?disabled="${this.isLoading}"
+								</chat-text-editor>
+								<div class="modal-button-row">
+									<button
+										class="modal-button-red"
+										@click=${() => {
+		this.resetChatEditor()
+		this.openPrivateMessage = false
+		this.pendingSendToName = ''
+	}}
+										?disabled="${this.isLoading}"
+									>
+										${translate('chatpage.cchange33')}
+									</button>
+									<button
+										class="modal-button"
+										@click=${() => {
+		const chatTextEditor = this.shadowRoot && this.shadowRoot.getElementById('messageBox')
+		if (chatTextEditor && chatTextEditor.sendMessageFunc) {
+			chatTextEditor.sendMessageFunc({ })
+		}
+	}}
+										?disabled="${this.isLoading}"
+									>
+										${this.isLoading === false ? this.renderSendText() : html`<paper-spinner-lite active></paper-spinner-lite>`}
+									</button>
+								</div>
+							</div>
+							<div class="search-results-div">
+								<chat-search-results
+									.onClickFunc=${this.handleSearchResultSelect}
+									.closeFunc=${this.handleSearchResultsClose}
+									.searchResults=${this.userFound}
+									?isOpen=${this.userFoundModalOpen}
+									?loading=${this.isLoading}
 								>
-									${this.isLoading === false ? this.renderSendText() : html`<paper-spinner-lite active></paper-spinner-lite>`}
-								</button>
+								</chat-search-results>
 							</div>
 						</div>
-						<div class="search-results-div">
-							<chat-search-results
-								.onClickFunc=${(result) => {
-									this.userSelected = result;
-									this.userFound = [];
-									this.userFoundModalOpen = false;
-								}}
-								.closeFunc=${() => {
-									this.userFoundModalOpen = false;
-									this.userFound = [];
-								}}
-								.searchResults=${this.userFound}
-								?isOpen=${this.userFoundModalOpen}
-								?loading=${this.isLoading}
-							>
-							</chat-search-results>
-						</div>
-					</div>
-				</wrapper-modal>
+					</wrapper-modal>
+				` : ''}
 				<!-- Blocked User Dialog -->
-				<mwc-dialog id="blockedUserDialog">
-					<div style="text-align:center">
-						<h1>${translate("chatpage.cchange10")}</h1>
-						<hr>
-						<br>
-					</div>
-					<vaadin-grid theme="compact" id="blockedGrid" ?hidden="${this.isEmptyArray(this.blockedUserList)}" aria-label="Blocked List" .items="${this.blockedUserList}" all-rows-visible>
-						<vaadin-grid-column auto-width header="${translate("chatpage.cchange11")}" .renderer=${(root, column, data) => {
-							if (data.item.name === "No registered name") {
-								render(html`${translate("chatpage.cchange15")}`, root);
-							} else {
-								render(html`${data.item.name}`, root);
-							}
-						}}>
-						</vaadin-grid-column>
-						<vaadin-grid-column auto-width header="${translate("chatpage.cchange12")}" path="owner"></vaadin-grid-column>
-						<vaadin-grid-column width="10rem" flex-grow="0" header="${translate("chatpage.cchange13")}" .renderer=${(root, column, data) => {
-							render(html`${this.renderUnblockButton(data.item)}`, root);
-						}}>
-						</vaadin-grid-column>
-					</vaadin-grid>
-					${this.isEmptyArray(this.blockedUserList) ? html`<span style="color: var(--black); text-align: center;">${translate("chatpage.cchange14")}</span>`: ''}
-					<mwc-button slot="primaryAction" dialogAction="cancel" class="red">
-						${translate("general.close")}
-					</mwc-button>
-				</mwc-dialog>
-				<!-- View Chat Over ID -->
-				<paper-dialog id="viewChatDialog" class="viewSettings" modal>
-					<div style="display: inline;">
-						<div class="view">
-							<vaadin-text-field
-								style="width: 350px"
-								id="groupIdInput"
-								required
-								allowed-char-pattern="[0-9]"
-								placeholder="${translate("modals.mpchange87")}"
-								value=""
-								@keydown="${this.viewKeyListener}"
-								clear-button-visible
-							>
-							</vaadin-text-field>
-							<paper-icon-button icon="icons:visibility" @click="${() => this.switchChatID()}" title="${translate("general.view")}"></paper-icon-button>
-							<paper-icon-button icon="icons:close" @click="${() => this.closeView()}" title="${translate("general.close")}"></paper-icon-button>
+				${this.openBlockedUserDialog ? html`
+					<mwc-dialog id="blockedUserDialog" open @closed=${() => { this.openBlockedUserDialog = false }}>
+						<div style="text-align:center">
+							<h1>${translate('chatpage.cchange10')}</h1>
+							<hr>
+							<br>
 						</div>
-					</div>
-				</paper-dialog>
+						<vaadin-grid theme="compact" id="blockedGrid" ?hidden="${this.isEmptyArray(this.blockedUserList)}" aria-label="Blocked List" .items="${this.blockedUserList}" all-rows-visible>
+							<vaadin-grid-column auto-width header="${translate('chatpage.cchange11')}" .renderer=${(root, column, data) => {
+	if (data.item.name === translate('general.noRegisteredName')) {
+		render(html`${translate('general.noRegisteredName')}`, root)
+	} else {
+		render(html`${data.item.name}`, root)
+	}
+}}>
+							</vaadin-grid-column>
+							<vaadin-grid-column auto-width header="${translate('chatpage.cchange12')}" path="owner"></vaadin-grid-column>
+							<vaadin-grid-column width="10rem" flex-grow="0" header="${translate('chatpage.cchange13')}" .renderer=${(root, column, data) => {
+	render(html`${this.renderUnblockButton(data.item)}`, root)
+}}>
+							</vaadin-grid-column>
+						</vaadin-grid>
+						${this.isEmptyArray(this.blockedUserList) ? html`<span style="color: var(--black); text-align: center;">${translate('chatpage.cchange14')}</span>`: ''}
+						<mwc-button slot="primaryAction" dialogAction="cancel" class="red" @click=${() => { this.openBlockedUserDialog = false }}>
+							${translate('general.close')}
+						</mwc-button>
+					</mwc-dialog>
+				` : ''}
+				<!-- View Chat Over ID -->
+				${this.isViewOpen ? html`
+					<paper-dialog id="viewChatDialog" class="viewSettings" modal opened>
+						<div style="display: inline;">
+							<div class="view">
+								<vaadin-text-field
+									style="width: 350px"
+									id="groupIdInput"
+									required
+									allowed-char-pattern="[0-9]"
+									placeholder="${translate('modals.mpchange87')}"
+									value=""
+									@keydown="${this.viewKeyListener}"
+									clear-button-visible
+								>
+								</vaadin-text-field>
+								<paper-icon-button icon="icons:visibility" @click="${() => this.switchChatID()}" title="${translate('general.view')}"></paper-icon-button>
+								<paper-icon-button icon="icons:close" @click="${() => this.closeView()}" title="${translate('general.close')}"></paper-icon-button>
+							</div>
+						</div>
+					</paper-dialog>
+				` : ''}
 			</div>
 		`
 	}
@@ -367,11 +402,17 @@ class Chat extends LitElement {
 			return false
 		}
 
+		this.nameInputKeyHandler = stopKeyEventPropagation
+
 		const nameInput = this.shadowRoot.getElementById('sendTo')
+		if (nameInput) {
+			nameInput.addEventListener('keydown', this.nameInputKeyHandler)
+		}
 
-		nameInput.addEventListener('keydown', stopKeyEventPropagation)
-
-		this.shadowRoot.getElementById('messageBox').addEventListener('keydown', stopKeyEventPropagation)
+		const messageBoxElement = this.shadowRoot.getElementById('messageBox')
+		if (messageBoxElement) {
+			messageBoxElement.addEventListener('keydown', this.nameInputKeyHandler)
+		}
 
 		const runFunctionsAfterPageLoad = async () => {
 			// Functions to exec after render while waiting for page info...
@@ -408,7 +449,7 @@ class Chat extends LitElement {
 		if (!isElectron()) {
 			// ...
 		} else {
-			window.addEventListener('contextmenu', (event) => {
+			this.handleContextMenu = (event) => {
 				// Check if the clicked element has the class
 				let target = event.target
 
@@ -424,7 +465,8 @@ class Chat extends LitElement {
 				// If it doesn't, show the default Electron context menu
 				event.preventDefault()
 				window.parent.electronAPI.showMyMenu()
-			})
+			}
+			window.addEventListener('contextmenu', this.handleContextMenu)
 		}
 
 		let configLoaded = false
@@ -474,11 +516,7 @@ class Chat extends LitElement {
 
 		parentEpml.imReady()
 
-		this.clearConsole()
-
-		setInterval(() => {
-			this.clearConsole()
-		}, 60000)
+		// Avoid periodic cache clears on the renderer thread; users can clear via dev tools if needed.
 	}
 
 	async switchChatID() {
@@ -525,14 +563,12 @@ class Chat extends LitElement {
 		this.switchChatHeadUrl = currentUrl
 		this.activeChatHeadUrl = ''
 		this.isViewOpen = true
-		this.shadowRoot.getElementById('viewChatDialog').open()
-		this.shadowRoot.getElementById('groupIdInput').value = ''
 		this.resetChatEditor()
 	}
 
 	closeView() {
-		this.shadowRoot.getElementById('viewChatDialog').close()
-		this.shadowRoot.getElementById('groupIdInput').value = ''
+		const input = this.shadowRoot && this.shadowRoot.getElementById('groupIdInput')
+		if (input) input.value = ''
 		this.isViewOpen = false
 		this.activeChatHeadUrl = this.switchChatHeadUrl
 		this.switchChatHeadUrl = ''
@@ -552,11 +588,43 @@ class Chat extends LitElement {
 	}
 
 	async setActiveChatHeadUrl(url) {
-		await this.getSymKeyFile(url)
+		const targetUrl = url || ''
+		const isGroupUrl = typeof targetUrl === 'string' && targetUrl.startsWith('group/')
+
+		if (this.isSelectingChat) return
+
+		this.activeChatHeadUrl = targetUrl
+		this.chatSelectionNonce++
 		this.isViewOpen = false
-	}
+
+		this.isSelectingChat = true
+		this.pendingChatUrl = targetUrl
+
+		this.requestUpdate()
+
+		if (!isGroupUrl) {
+			this.isSelectingChat = false
+			this.pendingChatUrl = ''
+			return
+		}
+
+		try {
+			await this.getSymKeyFile(targetUrl)
+		} catch (error) {
+			parentEpml.request('showSnackBar', get('chatpage.cchange22') || 'Loading messages...')
+			} finally {
+				this.isSelectingChat = false
+				this.pendingChatUrl = ''
+				this.requestUpdate()
+			}
+		}
 
 	async getSymKeyFile(url) {
+		if (!url || !url.startsWith('group/')) {
+			this.activeChatHeadUrl = url || ''
+			return
+		}
+
 		this.secretKeys = {}
 		this.groupAdmins = {}
 
@@ -566,21 +634,35 @@ class Chat extends LitElement {
 		let gAdmin = ''
 		let gAddress = ''
 		let currentGroupId = url.substring(6)
+		if (currentGroupId === '0') {
+			this.activeChatHeadUrl = url
+			this.requestUpdate()
+			return
+		}
 		let symIdentifier = 'symmetric-qchat-group-' + currentGroupId
-		let locateString = "Downloading and decrypt keys! Please wait..."
-		let keysToOld = "Wait until an admin re-encrypts the keys. Only unencrypted messages will be displayed."
-		let retryDownload = "Retry downloading and decrypt keys in 5 seconds! Please wait..."
-		let failDownload = "Error downloading and decrypt keys! Only unencrypted messages will be displayed. Please try again later..."
+		let locateString = 'Downloading and decrypt keys! Please wait...'
+		let keysToOld = 'Wait until an admin re-encrypts the keys. Only unencrypted messages will be displayed.'
+		let retryDownload = 'Retry downloading and decrypt keys in 5 seconds! Please wait...'
+		let failDownload = 'Error downloading and decrypt keys! Only unencrypted messages will be displayed. Please try again later...'
 		let all_ok = false
 		let counter = 0
 
 		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
 		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const getNameUrl = `${nodeUrl}/arbitrary/resources?service=DOCUMENT_PRIVATE&identifier=${symIdentifier}&limit=0&reverse=true`
+		try {
+			const groupInfoRes = await fetch(`${nodeUrl}/groups/${currentGroupId}`).then(r => r.json())
+			if (groupInfoRes && groupInfoRes.isOpen === true) {
+				this.activeChatHeadUrl = url
+				this.requestUpdate()
+				return
+			}
+		} catch (e) { /* ignore and continue only if closed */ }
+
+		const getNameUrl = `${nodeUrl}/arbitrary/resources/searchsimple?mode=ALL&service=DOCUMENT_PRIVATE&identifier=${symIdentifier}&exactmatchnames=true&limit=0&reverse=true&prefix=true`
 		const getAdminUrl = `${nodeUrl}/groups/members/${currentGroupId}?onlyAdmins=true&limit=0`
 
-		if (localStorage.getItem("symKeysCurrent") === null) {
-			localStorage.setItem("symKeysCurrent", "")
+		if (localStorage.getItem('symKeysCurrent') === null) {
+			localStorage.setItem('symKeysCurrent', '')
 		}
 
 		supArray = await fetch(getNameUrl).then(response => {
@@ -593,92 +675,63 @@ class Chat extends LitElement {
 		} else {
 			parentEpml.request('showSnackBar', `${locateString}`)
 
-			supArray.forEach(item => {
-				const symInfoObj = {
-					name: item.name,
-					identifier: item.identifier,
-					timestamp: item.updated ? item.updated : item.created
-				}
-				allSymKeys.push(symInfoObj)
-			})
-
-			let allSymKeysSorted = allSymKeys.sort(function(a, b) {
-				return b.timestamp - a.timestamp
-			})
-
-			gAdmin = allSymKeysSorted[0].name
-
-			const addressUrl = `${nodeUrl}/names/${gAdmin}`
-
-			let addressObject = await fetch(addressUrl).then(response => {
-				return response.json()
-			})
-
-			gAddress = addressObject.owner
-
-			let adminRes = await fetch(getAdminUrl).then(response => {
-				return response.json()
-			})
-
-			this.groupAdmins = adminRes.members
-
-			const adminExists = (adminAddress) => {
-				return this.groupAdmins.some(function(checkAdmin) {
-					return checkAdmin.member === adminAddress
-				})
+			const worker = new GroupKeyWorker()
+			const selectedAddr = window.parent.reduxStore.getState().app.selectedAddress
+			const privateKeyBytes = selectedAddr && selectedAddr.keyPair && selectedAddr.keyPair.privateKey
+			const privateKeyBase58 = privateKeyBytes ? Base58.encode(privateKeyBytes) : ''
+			if (!privateKeyBase58) {
+				this.activeChatHeadUrl = url
+				this.requestUpdate()
+				return
 			}
 
-			if (adminExists(gAddress)) {
-				const sleep = (t) => new Promise(r => setTimeout(r, t))
-				const dataUrl = `${nodeUrl}/arbitrary/DOCUMENT_PRIVATE/${gAdmin}/${symIdentifier}?encoding=base64`
-				const res = await fetch(dataUrl)
+			const workerPromise = new Promise((resolve, reject) => {
+				const timeoutId = setTimeout(() => {
+					worker.terminate()
+					reject(new Error('Group key worker timeout'))
+				}, 20000)
 
-				do {
-					counter++
-
-					if (!res.ok) {
-						parentEpml.request('showSnackBar', `${retryDownload}`)
-						await sleep(5000)
+				worker.onmessage = (e) => {
+					clearTimeout(timeoutId)
+					if (e.data && e.data.error) {
+						reject(new Error(e.data.error))
 					} else {
-						data = await res.text()
-						all_ok = true
+						resolve(e.data)
 					}
+					worker.terminate()
+				}
 
-					if (counter > 10) {
-						parentEpml.request('showSnackBar', `${failDownload}`)
-						this.activeChatHeadUrl = url
-						this.requestUpdate()
-						return
-					}
-				} while (!all_ok)
+				worker.onerror = (err) => {
+					clearTimeout(timeoutId)
+					worker.terminate()
+					reject(err)
+				}
+			})
 
-				const decryptedKey = await this.decryptGroupEncryption(data)
+			try {
+				worker.postMessage({ groupId: currentGroupId, nodeUrl, privateKeyBase58 })
+				const result = await workerPromise
 
-				if (decryptedKey === undefined) {
+				if (!result || !result.secretKeyObject) {
 					parentEpml.request('showSnackBar', `${keysToOld}`)
 					this.activeChatHeadUrl = url
 					this.requestUpdate()
-				} else {
-					const dataint8Array = base64ToUint8Array(decryptedKey.data)
-					const decryptedKeyToObject = uint8ArrayToObject(dataint8Array)
-
-					if (!validateSecretKey(decryptedKeyToObject)) {
-						throw new Error("SecretKey is not valid")
-					}
-
-					localStorage.removeItem("symKeysCurrent")
-					localStorage.setItem("symKeysCurrent", "")
-					let oldSymIdentifier = JSON.parse(localStorage.getItem("symKeysCurrent") || "[]")
-					oldSymIdentifier.push(decryptedKeyToObject)
-					localStorage.setItem("symKeysCurrent", JSON.stringify(oldSymIdentifier))
-
-					let arraySecretKeys = JSON.parse(localStorage.getItem("symKeysCurrent") || "[]")
-
-					this.secretKeys = arraySecretKeys[0]
-					this.activeChatHeadUrl = url
-					this.requestUpdate()
+					return
 				}
-			} else {
+
+				localStorage.removeItem('symKeysCurrent')
+				localStorage.setItem('symKeysCurrent', '')
+				let oldSymIdentifier = JSON.parse(localStorage.getItem('symKeysCurrent') || '[]')
+				oldSymIdentifier.push(result.secretKeyObject)
+				localStorage.setItem('symKeysCurrent', JSON.stringify(oldSymIdentifier))
+
+				let arraySecretKeys = JSON.parse(localStorage.getItem('symKeysCurrent') || '[]')
+
+				this.secretKeys = arraySecretKeys[0]
+				this.activeChatHeadUrl = url
+				this.requestUpdate()
+			} catch (error) {
+				parentEpml.request('showSnackBar', `${failDownload}`)
 				this.activeChatHeadUrl = url
 				this.requestUpdate()
 			}
@@ -695,32 +748,30 @@ class Chat extends LitElement {
 				count: encryptedData.count
 			}
 		} catch (error) {
-			console.log("Error:", error.message)
+			console.log('Error:', error.message)
 		}
 	}
 
 	resetChatEditor() {
-		this.editor.commands.setContent('')
+		if (this.editor && this.editor.commands) {
+			this.editor.commands.setContent('')
+		}
 	}
 
-	async getUpdateCompleteTextEditor() {
-		await super.getUpdateComplete()
-		const marginElements = Array.from(this.shadowRoot.querySelectorAll('chat-text-editor'))
-		await Promise.all(marginElements.map(el => el.updateComplete))
-		const marginElements2 = Array.from(this.shadowRoot.querySelectorAll('wrapper-modal'))
-		await Promise.all(marginElements2.map(el => el.updateComplete))
-		return true
-	}
-
-	async connectedCallback() {
-		super.connectedCallback()
+	async ensurePrivateMessageEditor() {
+		if (this.editor) return
 
 		await this.getUpdateCompleteTextEditor()
+		const messageBox = this.shadowRoot && this.shadowRoot.getElementById('messageBox')
+		const elementChatId = messageBox && messageBox.shadowRoot && messageBox.shadowRoot.getElementById('privateMessage')
+		if (!elementChatId) return
 
-		const elementChatId = this.shadowRoot.getElementById('messageBox').shadowRoot.getElementById('privateMessage')
 		this.editor = new Editor({
 			onUpdate: () => {
-				this.shadowRoot.getElementById('messageBox').getMessageSize(this.editor.getJSON())
+				const box = this.shadowRoot && this.shadowRoot.getElementById('messageBox')
+				if (box && box.getMessageSize) {
+					box.getMessageSize(this.editor.getJSON())
+				}
 			},
 			element: elementChatId,
 			extensions: [
@@ -735,8 +786,10 @@ class Chat extends LitElement {
 					addKeyboardShortcuts: () => {
 						return {
 							'Enter': () => {
-								const chatTextEditor = this.shadowRoot.getElementById('messageBox')
-								chatTextEditor.sendMessageFunc({ })
+								const chatTextEditor = this.shadowRoot && this.shadowRoot.getElementById('messageBox')
+								if (chatTextEditor && chatTextEditor.sendMessageFunc) {
+									chatTextEditor.sendMessageFunc({ })
+								}
 								return true
 							}
 						}
@@ -744,6 +797,25 @@ class Chat extends LitElement {
 				})
 			]
 		})
+	}
+
+	openGroupFromPromotion(groupId) {
+		if (!groupId) return
+		const url = `group/${groupId}`
+		this.setActiveChatHeadUrl(url)
+	}
+
+	async getUpdateCompleteTextEditor() {
+		await super.getUpdateComplete()
+		const marginElements = Array.from(this.shadowRoot.querySelectorAll('chat-text-editor'))
+		await Promise.all(marginElements.map(el => el.updateComplete))
+		const marginElements2 = Array.from(this.shadowRoot.querySelectorAll('wrapper-modal'))
+		await Promise.all(marginElements2.map(el => el.updateComplete))
+		return true
+	}
+
+	async connectedCallback() {
+		super.connectedCallback()
 
 		this.unsubscribeStore = window.parent.reduxStore.subscribe(() => {
 			try {
@@ -752,17 +824,18 @@ class Chat extends LitElement {
 				if (window.parent.location && window.parent.location.search) {
 					const queryString = window.parent.location.search
 					const params = new URLSearchParams(queryString)
-					const chat = params.get("chat")
+					const chat = params.get('chat')
 					if (chat && chat !== this.activeChatHeadUrl) {
 						let url = window.parent.location.href
-						let newUrl = url.split("?")[0]
-						window.parent.history.pushState({}, "", newUrl)
+						let newUrl = url.split('?')[0]
+						window.parent.history.pushState({}, '', newUrl)
 						this.setActiveChatHeadUrl(chat)
 					}
 				}
 
-				if (currentState.app.accountInfo && currentState.app.accountInfo.names && currentState.app.accountInfo.names.length > 0 && this.loggedInUserName !== currentState.app.accountInfo.names[0].name) {
-					this.loggedInUserName = currentState.app.accountInfo.names[0].name
+				const myName = getMyNameFromStore({ allowActiveName: false })
+				if (myName !== undefined && this.loggedInUserName !== myName) {
+					this.loggedInUserName = myName
 				}
 
 				if (currentState.app.accountInfo && currentState.app.accountInfo.addressInfo && currentState.app.accountInfo.addressInfo.address && this.loggedInUserAddress !== currentState.app.accountInfo.addressInfo.address) {
@@ -774,8 +847,38 @@ class Chat extends LitElement {
 
 	disconnectedCallback() {
 		super.disconnectedCallback()
-		this.editor.destroy()
-		this.unsubscribeStore()
+		if (this.editor && this.editor.destroy) {
+			this.editor.destroy()
+		}
+		if (this.unsubscribeStore) {
+			this.unsubscribeStore()
+		}
+
+		if (this.nameInputKeyHandler) {
+			const nameInput = this.shadowRoot && this.shadowRoot.getElementById('sendTo')
+			if (nameInput) nameInput.removeEventListener('keydown', this.nameInputKeyHandler)
+			const messageBoxElement = this.shadowRoot && this.shadowRoot.getElementById('messageBox')
+			if (messageBoxElement) messageBoxElement.removeEventListener('keydown', this.nameInputKeyHandler)
+		}
+
+		if (this.handleContextMenu) {
+			window.removeEventListener('contextmenu', this.handleContextMenu)
+		}
+
+		if (this.handleStorage) {
+			window.removeEventListener('storage', this.handleStorage)
+		}
+	}
+
+	async updated(changedProperties) {
+		if (changedProperties.has('openPrivateMessage') && this.openPrivateMessage) {
+			await this.updateComplete
+			const sendToInput = this.shadowRoot && this.shadowRoot.getElementById('sendTo')
+			if (sendToInput && this.pendingSendToName !== null && this.pendingSendToName !== undefined) {
+				sendToInput.value = this.pendingSendToName
+				this.pendingSendToName = ''
+			}
+		}
 	}
 
 	updatePlaceholder(editor, text) {
@@ -794,7 +897,7 @@ class Chat extends LitElement {
 	openTabToGroupManagement() {
 		window.parent.reduxStore.dispatch(
 			window.parent.reduxAction.setNewTab({
-				url: `group-management`,
+				url: 'group-management',
 				id: this.uid.rnd(),
 				myPlugObj: {
 					'url': 'group-management',
@@ -813,17 +916,68 @@ class Chat extends LitElement {
 	}
 
 	clearConsole() {
-		if (!isElectron()) {
-			// ...
-		} else {
+		if (isElectron() && window.parent && window.parent.electronAPI && typeof window.parent.electronAPI.clearCache === 'function') {
 			console.clear()
 			window.parent.electronAPI.clearCache()
+		} else {
+			console.clear()
 		}
 	}
 
 	setOpenPrivateMessage(props) {
 		this.openPrivateMessage = props.open
-		this.shadowRoot.getElementById('sendTo').value = props.name
+		this.pendingSendToName = props.name || ''
+	}
+
+	async updated(changedProperties) {
+		if (changedProperties.has('openPrivateMessage') && this.openPrivateMessage) {
+			await this.updateComplete
+			const sendToInput = this.shadowRoot && this.shadowRoot.getElementById('sendTo')
+			if (sendToInput && this.pendingSendToName !== null && this.pendingSendToName !== undefined) {
+				sendToInput.value = this.pendingSendToName
+				this.pendingSendToName = ''
+			}
+
+			const stopKeyEventPropagation = (e) => {
+				e.stopPropagation()
+				return false
+			}
+
+			if (sendToInput) {
+				sendToInput.addEventListener('keydown', stopKeyEventPropagation)
+			}
+
+			await this.ensurePrivateMessageEditor()
+
+			const messageBoxElement = this.shadowRoot && this.shadowRoot.getElementById('messageBox')
+			if (messageBoxElement) {
+				messageBoxElement.addEventListener('keydown', stopKeyEventPropagation)
+			}
+
+			window.addEventListener('keydown', this.stopModalKeydown, true)
+		}
+
+		if (changedProperties.has('openPrivateMessage') && !this.openPrivateMessage) {
+			window.removeEventListener('keydown', this.stopModalKeydown, true)
+			if (this.editor && this.editor.destroy) {
+				this.editor.destroy()
+			}
+			this.editor = null
+			this.pendingSendToName = ''
+		}
+	}
+
+	stopModalKeydown(e) {
+		// If the event originated inside the private message modal/editor, prevent global handlers.
+		const path = e.composedPath ? e.composedPath() : []
+		const inModal = path.some(
+			(node) =>
+				node && node.id && (node.id === 'messageBox' || node.id === 'privateMessage' || node.id === 'sendTo')
+		)
+		if (inModal) {
+			e.stopPropagation()
+			// Do not preventDefault to allow typing; just stop bubbling to global handlers.
+		}
 	}
 
 	async userSearch() {
@@ -858,7 +1012,7 @@ class Chat extends LitElement {
 	}
 
 	redirectToGroups() {
-		window.location.href = `../../group-management/index.html`
+		window.location.href = '../../group-management/index.html'
 	}
 
 	async _sendMessage(outSideMsg, msg) {
@@ -1061,7 +1215,7 @@ class Chat extends LitElement {
 		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
 		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
 		const blockedAddressesUrl = `${nodeUrl}/lists/blockedAddresses?apiKey=${this.getApiKey()}`
-		const err1string = 'No registered name'
+		const err1string = translate('general.noRegisteredName')
 
 		localStorage.removeItem('ChatBlockedAddresses')
 
@@ -1165,8 +1319,9 @@ class Chat extends LitElement {
 	renderChatWelcomePage() {
 		return html`
 			<chat-welcome-page
-				myAddress=${JSON.stringify(this.selectedAddress)}
+				.myAddress=${this.selectedAddress}
 				.setOpenPrivateMessage=${(val) => this.setOpenPrivateMessage(val)}
+				.openGroupPreview=${(groupId) => this.openGroupFromPromotion(groupId)}
 			>
 			</chat-welcome-page>
 		`
@@ -1188,10 +1343,27 @@ class Chat extends LitElement {
 		`
 	}
 
+	renderChatLoading() {
+		return html`
+			<div class="chat-loading-inline">
+				<div class="smallLoading marginLoader"></div>
+				<p class="chat-loading-text">${get('chatpage.cchange22') || 'Loading messages...'}</p>
+			</div>
+		`
+	}
+
 	renderChatHead(chatHeadArr) {
-		return chatHeadArr.map(eachChatHead => {
-			return html`<chat-head activeChatHeadUrl=${this.activeChatHeadUrl} .setActiveChatHeadUrl=${(val) => this.setActiveChatHeadUrl(val)} chatInfo=${JSON.stringify(eachChatHead)}></chat-head>`
-		})
+		return repeat(
+			chatHeadArr,
+			head => head.url,
+			head => html`
+				<chat-head
+					activeChatHeadUrl=${this.activeChatHeadUrl}
+					.setActiveChatHeadUrl=${(val) => this.setActiveChatHeadUrl(val)}
+					.chatInfo=${head}
+				></chat-head>
+			`
+		)
 	}
 
 	renderChatPage() {
@@ -1200,19 +1372,23 @@ class Chat extends LitElement {
 		// TODO: DONE: Do the above in the ChatPage
 
 		return html`
-			<chat-page
-				.chatHeads=${this.chatHeads}
-				.hideNewMessageBar=${this.hideNewMessageBar}
-				.showNewMessageBar=${this.showNewMessageBar}
-				myAddress=${window.parent.reduxStore.getState().app.selectedAddress.address}
-				chatId=${this.activeChatHeadUrl}
-				.setOpenPrivateMessage=${(val) => this.setOpenPrivateMessage(val)}
-				.setActiveChatHeadUrl=${(val) => this.setActiveChatHeadUrl(val)}
-				balance=${this.balance}
-				loggedInUserName=${this.loggedInUserName}
-				loggedInUserAddress=${this.loggedInUserAddress}
-			>
-			</chat-page>
+			<chat-error-boundary>
+				<chat-page
+					.chatHeads=${this.chatHeads}
+					.hideNewMessageBar=${this.hideNewMessageBar}
+					.showNewMessageBar=${this.showNewMessageBar}
+					myAddress=${window.parent.reduxStore.getState().app.selectedAddress.address}
+					.chatId=${this.activeChatHeadUrl}
+					.selectionNonce=${this.chatSelectionNonce}
+					.setOpenPrivateMessage=${this.boundSetOpenPrivateMessage}
+					.setActiveChatHeadUrl=${this.boundSetActiveChatHeadUrl}
+					balance=${this.balance}
+					loggedInUserName=${this.loggedInUserName}
+					loggedInUserAddress=${this.loggedInUserAddress}
+					?privateMessageOpen=${this.openPrivateMessage}
+				>
+				</chat-page>
+			</chat-error-boundary>
 		`
 	}
 
@@ -1260,19 +1436,27 @@ class Chat extends LitElement {
 		const chatObjGroups = Array.isArray(chatObj.groups) ? chatObj.groups : []
 		const chatObjDirect = Array.isArray(chatObj.direct) ? chatObj.direct : []
 
-		let groupList = await Promise.all(chatObjGroups.map(async group => group.groupId === 0 ? {
-			groupId: group.groupId,
-			url: `group/${group.groupId}`,
-			groupName: 'Qortal General Chat',
-			timestamp: group.timestamp === undefined ? 2 : group.timestamp,
-			sender: group.sender,
-			isOpen: true
-		} : {
-			...group,
-			timestamp: group.timestamp === undefined ? 1 : group.timestamp,
-			url: `group/${group.groupId}`,
-			ownerName: group.ownerName === undefined ? await this.getOwnerName(group.groupId) : 'undefined',
-			isOpen: group.isOpen === undefined ? await this.getGroupType(group.groupId) : true
+		let groupList = await Promise.all(chatObjGroups.map(async group => {
+			if (group.groupId === 0) {
+				return {
+					groupId: group.groupId,
+					url: `group/${group.groupId}`,
+					groupName: 'Qortal General Chat',
+					timestamp: group.timestamp === undefined ? 2 : group.timestamp,
+					sender: group.sender,
+					isOpen: true
+				}
+			}
+
+			const { ownerName, isOpen } = await this.getGroupMeta(group)
+
+			return {
+				...group,
+				timestamp: group.timestamp === undefined ? 1 : group.timestamp,
+				url: `group/${group.groupId}`,
+				ownerName,
+				isOpen
+			}
 		}))
 
 		let directList = chatObjDirect.map(dc => {
@@ -1301,6 +1485,30 @@ class Chat extends LitElement {
 			this.chatHeadsObj = chatObj
 			await this.setChatHeads(chatObj)
 		}
+	}
+
+	async getGroupMeta(group) {
+		const cached = this.chatHeadMetaCache.get(group.groupId)
+		if (cached && cached.ownerName !== undefined && cached.isOpen !== undefined) {
+			return cached
+		}
+
+		const ownerName = group.ownerName !== undefined ? group.ownerName : await this.getOwnerName(group.groupId)
+		const isOpen = group.isOpen !== undefined ? group.isOpen : await this.getGroupType(group.groupId)
+		const meta = { ownerName, isOpen }
+		this.chatHeadMetaCache.set(group.groupId, meta)
+		return meta
+	}
+
+	handleSearchResultSelect(result) {
+		this.userSelected = result
+		this.userFound = []
+		this.userFoundModalOpen = false
+	}
+
+	handleSearchResultsClose() {
+		this.userFoundModalOpen = false
+		this.userFound = []
 	}
 
 	_textArea(e) {

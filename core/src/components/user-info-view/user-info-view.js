@@ -11,6 +11,7 @@ import '@vaadin/grid/vaadin-grid-sorter'
 
 // Multi language support
 import { get, translate } from '../../../translate'
+import { buildRequestUrl } from '../../utils/node'
 
 class UserInfoView extends connect(store)(LitElement) {
 	static get properties() {
@@ -128,180 +129,180 @@ class UserInfoView extends connect(store)(LitElement) {
 				<p style="color: var(--black);"><b>${this.displayAddress}</b></p>
 				<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingCompleteInfo ? 'block' : 'none'}">
 					<div class="loading"></div>
-					<span style="color: var(--black);">${translate("login.loading")}</span>
+					<span style="color: var(--black);">${translate('login.loading')}</span>
 				</div>
 				<div class="data-info" style="display:${this.isLoadingCompleteInfo ? 'none' : ''}">
 					<ul>
 						<li>
-							<span class="data-items">${translate("mintingpage.mchange27")}</span> ${this.displayLevel}
+							<span class="data-items">${translate('mintingpage.mchange27')}</span> ${this.displayLevel}
 						</li>
 						<li>
-							<span class="data-items">${translate("walletprofile.blocksminted")}</span> ${this.addressResult.blocksMinted + this.addressResult.blocksMintedAdjustment}
+							<span class="data-items">${translate('walletprofile.blocksminted')}</span> ${this.addressResult.blocksMinted + this.addressResult.blocksMintedAdjustment}
 						</li>
 						<li>
-							<span class="data-items">${translate("explorerpage.exp15")}</span> ${this.startMintTime}
+							<span class="data-items">${translate('explorerpage.exp15')}</span> ${this.startMintTime}
 						</li>
 						<li>
-							<span class="data-items">${translate("general.balance")}</span> ${this.displayBalance} QORT
+							<span class="data-items">${translate('general.balance')}</span> ${this.displayBalance} QORT
 						</li>
 						<li>
-							<span class="data-items">${translate("explorerpage.exp6")}</span> ${this.founderStatus()}
+							<span class="data-items">${translate('explorerpage.exp6')}</span> ${this.founderStatus()}
 						</li>
 					</ul>
 				</div>
 				<div class="data-info" style="display:${this.isLoadingCompleteInfo ? 'none' : ''}">
 					<ul>
 						<li>
-							<span class="data-items">${translate("explorerpage.exp18")}</span> ${this.allPayments.length}
+							<span class="data-items">${translate('explorerpage.exp18')}</span> ${this.allPayments.length}
 						</li>
 						<li>
-							<span class="data-items">${translate("explorerpage.exp19")}</span> ${this.allSendPayments.length}
+							<span class="data-items">${translate('explorerpage.exp19')}</span> ${this.allSendPayments.length}
 						</li>
 						<li>
-							<span class="data-items">QORT ${translate("explorerpage.exp19")}</span> ${this.totalSent.toFixed(0)} QORT
+							<span class="data-items">QORT ${translate('explorerpage.exp19')}</span> ${this.totalSent.toFixed(0)} QORT
 						</li>
 						<li>
-							<span class="data-items">${translate("explorerpage.exp20")}</span> ${this.allReceivedPayments.length}
+							<span class="data-items">${translate('explorerpage.exp20')}</span> ${this.allReceivedPayments.length}
 						</li>
 						<li>
-							<span class="data-items">QORT ${translate("explorerpage.exp20")}</span> ${this.totalReceived.toFixed(0)} QORT
+							<span class="data-items">QORT ${translate('explorerpage.exp20')}</span> ${this.totalReceived.toFixed(0)} QORT
 						</li>
 					</ul>
 				</div>
 				<div class="explorer-trades">
 					<div class="box-info">
-						<header>${translate("explorerpage.exp22")}</header>
+						<header>${translate('explorerpage.exp22')}</header>
 						<div class="border-wrapper">
 							<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingCompleteInfo ? 'block' : 'none'}">
 								<div class="loading"></div>
-								<span style="color: var(--black);">${translate("login.loading")}</span>
+								<span style="color: var(--black);">${translate('login.loading')}</span>
 							</div>
 							<vaadin-grid theme="compact" id="lastQortPaymentsGrid" ?hidden="${this.isEmptyArray(this.slicedArray)}" .items="${this.slicedArray}">
 								<vaadin-grid-column
 									auto-width
-									header="${translate("walletpage.wchange35")}"
+									header="${translate('walletpage.wchange35')}"
 									.renderer=${(root, column, data) => {
-										render(html`${translate("walletpage.wchange40")} ${data.item.creatorAddress === this.displayAddress ? html`
-											<span class="color-out">${translate("walletpage.wchange7")}</span>
+		render(html`${translate('walletpage.wchange40')} ${data.item.creatorAddress === this.displayAddress ? html`
+											<span class="color-out">${translate('walletpage.wchange7')}</span>
 										` : html`
-											<span class="color-in">${translate("walletpage.wchange8")}</span>
+											<span class="color-in">${translate('walletpage.wchange8')}</span>
 										`} `, root)
-									}}
+	}}
 								></vaadin-grid-column>
-								<vaadin-grid-column auto-width header="${translate("walletpage.wchange11")}" path="amount"></vaadin-grid-column>
+								<vaadin-grid-column auto-width header="${translate('walletpage.wchange11')}" path="amount"></vaadin-grid-column>
 								<vaadin-grid-column
 									auto-width
-									header="${translate("walletpage.wchange14")}"
+									header="${translate('walletpage.wchange14')}"
 									.renderer=${(root, column, data) => {
-										const dateString = new Date(data.item.timestamp).toLocaleDateString()
-										render(html`${dateString}`, root)
-									}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 								></vaadin-grid-column>
 								<vaadin-grid-column
 									auto-width
 									resizable
-									header="${translate("explorerpage.exp7")}"
+									header="${translate('explorerpage.exp7')}"
 									.renderer=${(root, column, data) => {
-										render(html`
+		render(html`
 											<span @click="${() => this.showPaymentDetails(data)}">
 												<mwc-icon class="btn-info">info</mwc-icon>
 											</span>
 										`, root)
-									}}
+	}}
 								></vaadin-grid-column>
 							</vaadin-grid>
 							${this.isEmptyArray(this.slicedArray) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("walletpage.wchange38")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('walletpage.wchange38')}</span>
 							`: ''}
 						</div>
 					</div>
 				</div>
 				<div>
 					<span class="paybutton">
-						<mwc-button class='green' @click=${() => this.showAllPayments()}>${translate("explorerpage.exp23")}</mwc-button>
+						<mwc-button class='green' @click=${() => this.showAllPayments()}>${translate('explorerpage.exp23')}</mwc-button>
 					</span>
 					<span class="buttons">
-						<mwc-button @click=${() => this.openTrades()}>${translate("explorerpage.exp21")}</mwc-button>
-						<mwc-button class='decline' @click=${() => this.closeCompleteInfoDialog()} dialog-dismiss>${translate("general.close")}</mwc-button>
+						<mwc-button @click=${() => this.openTrades()}>${translate('explorerpage.exp21')}</mwc-button>
+						<mwc-button class='decline' @click=${() => this.closeCompleteInfoDialog()} dialog-dismiss>${translate('general.close')}</mwc-button>
 					</span>
 				</div>
 			</paper-dialog>
 			<paper-dialog style="background: var(--white); border: 1px solid var(--black); border-radius: 5px;" id="showAllPaymentsDialog" modal>
 				<div style="text-align: center; color: var(--black);">
-					<h1>${translate("explorerpage.exp17")}</h1>
+					<h1>${translate('explorerpage.exp17')}</h1>
 					<hr />
 				</div>
 				<div class="explorer-trades">
 					<div class="box-info-full">
-						<header>${translate("explorerpage.exp17")}</header>
+						<header>${translate('explorerpage.exp17')}</header>
 						<div class="border-wrapper">
 							<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingCompleteInfo ? 'block' : 'none'}">
 								<div class="loading"></div>
-								<span style="color: var(--black);">${translate("login.loading")}</span>
+								<span style="color: var(--black);">${translate('login.loading')}</span>
 							</div>
 							<vaadin-grid theme="compact" id="allQortPaymentsGrid" ?hidden="${this.isEmptyArray(this.allPayments)}" .items="${this.allPayments}">
 								<vaadin-grid-column
 									auto-width
-									header="${translate("walletpage.wchange35")}"
+									header="${translate('walletpage.wchange35')}"
 									.renderer=${(root, column, data) => {
-										render(html`${translate("walletpage.wchange40")} ${data.item.creatorAddress === this.displayAddress ? html`
-											<span class="color-out">${translate("walletpage.wchange7")}</span>
+		render(html`${translate('walletpage.wchange40')} ${data.item.creatorAddress === this.displayAddress ? html`
+											<span class="color-out">${translate('walletpage.wchange7')}</span>
 										` : html`
-											<span class="color-in">${translate("walletpage.wchange8")}</span>
+											<span class="color-in">${translate('walletpage.wchange8')}</span>
 										`} `, root)
-									}}
+	}}
 								></vaadin-grid-column>
-								<vaadin-grid-column auto-width header="${translate("walletpage.wchange11")}" path="amount"></vaadin-grid-column>
+								<vaadin-grid-column auto-width header="${translate('walletpage.wchange11')}" path="amount"></vaadin-grid-column>
 								<vaadin-grid-column
 									auto-width
-									header="${translate("walletpage.wchange14")}"
+									header="${translate('walletpage.wchange14')}"
 									.renderer=${(root, column, data) => {
-										const dateString = new Date(data.item.timestamp).toLocaleDateString()
-										render(html`${dateString}`, root)
-									}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 								></vaadin-grid-column>
 								<vaadin-grid-column
 									auto-width
 									resizable
-									header="${translate("explorerpage.exp7")}"
+									header="${translate('explorerpage.exp7')}"
 									.renderer=${(root, column, data) => {
-										render(html`
+		render(html`
 											<span @click="${() => this.showPaymentDetails(data)}">
 												<mwc-icon class="btn-info">info</mwc-icon>
 											</span>
 										`, root)
-									}}
+	}}
 								></vaadin-grid-column>
 							</vaadin-grid>
 							${this.isEmptyArray(this.allPayments) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("walletpage.wchange38")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('walletpage.wchange38')}</span>
 							`: ''}
 						</div>
 					</div>
 				</div>
 				<div>
 					<span class="buttons">
-						<mwc-button class='decline' @click=${() => this.closeShowAllPaymentsDialog()} dialog-dismiss>${translate("general.close")}</mwc-button>
+						<mwc-button class='decline' @click=${() => this.closeShowAllPaymentsDialog()} dialog-dismiss>${translate('general.close')}</mwc-button>
 					</span>
 				</div>
 			</paper-dialog>
 			<paper-dialog style="background: var(--white); border: 1px solid var(--black); border-radius: 5px;" id="userErrorDialog" modal>
 				<div class="card-container">
 					<img class="badge" src="/img/notfound.png" />
-					<h2>${translate("explorerpage.exp4")}</h2>
-					<h4>${translate("explorerpage.exp5")}</h4>
+					<h2>${translate('explorerpage.exp4')}</h2>
+					<h4>${translate('explorerpage.exp5')}</h4>
 				</div>
 				<div class="buttons">
-					<mwc-button class='decline' @click=${() => this.closeErrorDialog()} dialog-dismiss>${translate("general.close")}</mwc-button>
+					<mwc-button class='decline' @click=${() => this.closeErrorDialog()} dialog-dismiss>${translate('general.close')}</mwc-button>
 				</div>
 			</paper-dialog>
 			<paper-dialog style="background: var(--white); border: 1px solid var(--black); border-radius: 5px;" id="userTrades" modal>
 				<div class="card-container-button">
-					<mwc-button dense unelevated label="${translate("explorerpage.exp8")}" @click=${() => this.openUserBoughtDialog()}></mwc-button><br><br>
-					<mwc-button dense unelevated label="${translate("explorerpage.exp9")}" @click=${() => this.openUserSoldDialog()}></mwc-button><br><br>
+					<mwc-button dense unelevated label="${translate('explorerpage.exp8')}" @click=${() => this.openUserBoughtDialog()}></mwc-button><br><br>
+					<mwc-button dense unelevated label="${translate('explorerpage.exp9')}" @click=${() => this.openUserSoldDialog()}></mwc-button><br><br>
 				</div>
 				<div class="buttons">
-					<mwc-button class='decline' @click=${() => this.closeTrades()} dialog-dismiss>${translate("general.close")}</mwc-button>
+					<mwc-button class='decline' @click=${() => this.closeTrades()} dialog-dismiss>${translate('general.close')}</mwc-button>
 				</div>
 			</paper-dialog>
 			<paper-dialog style="background: var(--white); border: 1px solid var(--black); border-radius: 5px;" id="userBoughtDialog">
@@ -320,7 +321,7 @@ class UserInfoView extends connect(store)(LitElement) {
 					</div>
 				</div>
 				<div class="buttons">
-					<mwc-button class='decline' @click=${() => this.closeBoughtDialog()} dialog-dismiss>${translate("general.close")}</mwc-button>
+					<mwc-button class='decline' @click=${() => this.closeBoughtDialog()} dialog-dismiss>${translate('general.close')}</mwc-button>
 				</div>
 			</paper-dialog>
 			<paper-dialog style="background: var(--white); border: 1px solid var(--black); border-radius: 5px; overflow: auto;" id="userSoldDialog">
@@ -339,41 +340,41 @@ class UserInfoView extends connect(store)(LitElement) {
 					</div>
 				</div>
 				<div class="buttons">
-					<mwc-button class='decline' @click=${() => this.closeSoldDialog()} dialog-dismiss>${translate("general.close")}</mwc-button>
+					<mwc-button class='decline' @click=${() => this.closeSoldDialog()} dialog-dismiss>${translate('general.close')}</mwc-button>
 				</div>
 			</paper-dialog>
 			<paper-dialog style="background: var(--white); border: 1px solid var(--black); border-radius: 5px;" id="showTxDetailsDialog" modal>
 				<div style="text-align: center; color: var(--black);">
-					<h1>${translate("walletpage.wchange5")}</h1>
+					<h1>${translate('walletpage.wchange5')}</h1>
 					<hr />
 				</div>
 				<div id="transactionList">
-					<span class="title"> ${translate("walletpage.wchange6")} </span>
+					<span class="title"> ${translate('walletpage.wchange6')} </span>
 					<br />
 					<div>
-						<span>${translate("walletpage.wchange40")} ${this.txcreatorAddress === this.displayAddress ? html`<span class="color-out">${translate("walletpage.wchange7")}</span>` : html`<span class="color-in">${translate("walletpage.wchange8")}</span>`}</span>
+						<span>${translate('walletpage.wchange40')} ${this.txcreatorAddress === this.displayAddress ? html`<span class="color-out">${translate('walletpage.wchange7')}</span>` : html`<span class="color-in">${translate('walletpage.wchange8')}</span>`}</span>
 					</div>
-					<span class="title">${translate("walletpage.wchange9")}</span>
+					<span class="title">${translate('walletpage.wchange9')}</span>
 					<br />
 					<div><span>${this.txcreatorAddress}</span></div>
-					<span class="title">${translate("walletpage.wchange10")}</span>
+					<span class="title">${translate('walletpage.wchange10')}</span>
 					<br />
 					<div><span>${this.txrecipient}</span></div>
-					<span class="title">${translate("walletpage.wchange12")}</span>
+					<span class="title">${translate('walletpage.wchange12')}</span>
 					<br />
 					<div><span>${this.txfee} QORT</span></div>
-					<span class="title">${translate("walletpage.wchange37")}</span>
+					<span class="title">${translate('walletpage.wchange37')}</span>
 					<br />
 					<div><span>${this.txamount} QORT</span></div>
-					<span class="title">${translate("walletpage.wchange13")}</span>
+					<span class="title">${translate('walletpage.wchange13')}</span>
 					<br />
 					<div><span>${this.txblockHeight}</span></div>
-					<span class="title"> ${translate("walletpage.wchange14")} </span>
+					<span class="title"> ${translate('walletpage.wchange14')} </span>
 					<br />
 					<div><span>${new Date(this.txtimestamp).toString()}</span></div>
 				</div>
 				<div class="buttons">
-					<mwc-button class='decline' @click=${() => this.closeSoldDialog()} dialog-dismiss>${translate("general.close")}</mwc-button>
+					<mwc-button class='decline' @click=${() => this.closeSoldDialog()} dialog-dismiss>${translate('general.close')}</mwc-button>
 				</div>
 			</paper-dialog>
 		`
@@ -383,11 +384,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp10")} (BTC)</header>
+					<header>${translate('explorerpage.exp10')} (BTC)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingBoughtTradesBTC ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -399,31 +400,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (BTC)"
+								header="${translate('tradepage.tchange9')} (BTC)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingBoughtTradesBTC ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerBoughtBTCTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp12")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp12')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -436,11 +437,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp10")} (LTC)</header>
+					<header>${translate('explorerpage.exp10')} (LTC)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingBoughtTradesLTC ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -452,31 +453,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (LTC)"
+								header="${translate('tradepage.tchange9')} (LTC)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingBoughtTradesLTC ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerBoughtLTCTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp12")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp12')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -489,11 +490,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp10")} (DOGE)</header>
+					<header>${translate('explorerpage.exp10')} (DOGE)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingBoughtTradesDOGE ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -505,31 +506,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (DOGE)"
+								header="${translate('tradepage.tchange9')} (DOGE)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingBoughtTradesDOGE ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerBoughtDOGETrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp12")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp12')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -542,11 +543,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp10")} (DGB)</header>
+					<header>${translate('explorerpage.exp10')} (DGB)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingBoughtTradesDGB ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -558,31 +559,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (DGB)"
+								header="${translate('tradepage.tchange9')} (DGB)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingBoughtTradesDGB ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerBoughtDGBTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp12")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp12')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -595,11 +596,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp10")} (RVN)</header>
+					<header>${translate('explorerpage.exp10')} (RVN)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingBoughtTradesRVN ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -611,31 +612,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (RVN)"
+								header="${translate('tradepage.tchange9')} (RVN)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingBoughtTradesRVN ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerBoughtRVNTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp12")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp12')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -648,11 +649,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp10")} (ARRR)</header>
+					<header>${translate('explorerpage.exp10')} (ARRR)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingBoughtTradesARRR ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -664,31 +665,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (ARRR)"
+								header="${translate('tradepage.tchange9')} (ARRR)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingBoughtTradesARRR ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerBoughtARRRTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp12")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp12')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -701,11 +702,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp11")} (BTC)</header>
+					<header>${translate('explorerpage.exp11')} (BTC)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingSoldTradesBTC ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -717,31 +718,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (BTC)"
+								header="${translate('tradepage.tchange9')} (BTC)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingSoldTradesBTC ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerSoldBTCTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp13")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp13')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -754,11 +755,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp11")} (LTC)</header>
+					<header>${translate('explorerpage.exp11')} (LTC)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingSoldTradesLTC ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -770,31 +771,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (LTC)"
+								header="${translate('tradepage.tchange9')} (LTC)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingSoldTradesLTC ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerSoldLTCTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp13")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp13')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -807,11 +808,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp11")} (DOGE)</header>
+					<header>${translate('explorerpage.exp11')} (DOGE)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingSoldTradesDOGE ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -823,31 +824,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (DOGE)"
+								header="${translate('tradepage.tchange9')} (DOGE)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingSoldTradesDOGE ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerSoldDOGETrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp13")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp13')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -860,11 +861,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp11")} (DGB)</header>
+					<header>${translate('explorerpage.exp11')} (DGB)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingSoldTradesDGB ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -876,31 +877,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (DGB)"
+								header="${translate('tradepage.tchange9')} (DGB)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingSoldTradesDGB ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerSoldDGBTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp13")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp13')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -913,11 +914,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp11")} (RVN)</header>
+					<header>${translate('explorerpage.exp11')} (RVN)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingSoldTradesRVN ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -929,31 +930,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (RVN)"
+								header="${translate('tradepage.tchange9')} (RVN)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingSoldTradesRVN ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerSoldRVNTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp13")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp13')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -966,11 +967,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		return html`
 			<div class="explorer-trades">
 				<div class="box">
-					<header>${translate("explorerpage.exp11")} (ARRR)</header>
+					<header>${translate('explorerpage.exp11')} (ARRR)</header>
 					<div class="border-wrapper">
 						<div class="loadingContainer" id="loadingExplorerTrades" style="display:${this.isLoadingSoldTradesARRR ? 'block' : 'none'}">
 							<div class="loading"></div>
-							<span style="color: var(--black);">${translate("login.loading")}</span>
+							<span style="color: var(--black);">${translate('login.loading')}</span>
 						</div>
 						<vaadin-grid
 							theme="compact column-borders row-stripes wrap-cell-content"
@@ -982,31 +983,31 @@ class UserInfoView extends connect(store)(LitElement) {
 							<vaadin-grid-column
 								width="170px"
 								flex-grow="0"
-								header="${translate("tradepage.tchange11")}"
+								header="${translate('tradepage.tchange11')}"
 								.renderer=${(root, column, data) => {
-									const dateString = new Date(data.item.timestamp).toLocaleDateString()
-									render(html`${dateString}`, root)
-								}}
+		const dateString = new Date(data.item.timestamp).toLocaleDateString()
+		render(html`${dateString}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange9")} (ARRR)"
+								header="${translate('tradepage.tchange9')} (ARRR)"
 								.renderer=${(root, column, data) => {
-									const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
-									render(html`${price}`, root)
-								}}
+		const price = this.round(parseFloat(data.item.foreignAmount) / parseFloat(data.item.qortAmount))
+		render(html`${price}`, root)
+	}}
 							></vaadin-grid-column>
 							<vaadin-grid-column
 								auto-width
 								resizable
-								header="${translate("tradepage.tchange8")} (QORT)"
+								header="${translate('tradepage.tchange8')} (QORT)"
 								path="qortAmount"
 							></vaadin-grid-column>
 						</vaadin-grid>
 						<div style="display:${this.isLoadingSoldTradesARRR ? 'none' : ''}; padding: 10px;">
 							${this.isEmptyArray(this.explorerSoldARRRTrades) ? html`
-								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate("explorerpage.exp13")}</span>
+								<span style="color: var(--black); font-size: 16px; text-align: center;">${translate('explorerpage.exp13')}</span>
 							`: ''}
 						</div>
 					</div>
@@ -1024,9 +1025,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getAddressUserResult(resultAddress) {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const addressUrl = `${nodeUrl}/addresses/${resultAddress}`
+		const addressUrl = this.buildUrl(`/addresses/${resultAddress}`)
 
 		await fetch(addressUrl).then(res => {
 			if (res.status === 400) {
@@ -1038,9 +1037,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getNameUserResult(resultName) {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const nameUrl = `${nodeUrl}/names/${resultName}`
+		const nameUrl = this.buildUrl(`/names/${resultName}`)
 
 		await fetch(nameUrl).then(res => {
 			if (res.status === 404) {
@@ -1052,9 +1049,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getAddressFromName(fromName) {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const fromNameUrl = `${nodeUrl}/names/${fromName}`
+		const fromNameUrl = this.buildUrl(`/names/${fromName}`)
 
 		this.nameAddressResult = await fetch(fromNameUrl).then(response => {
 			return response.json()
@@ -1082,9 +1077,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getAddressUserInfo(infoAddress) {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const infoAddressUrl = `${nodeUrl}/addresses/${infoAddress}`
+		const infoAddressUrl = this.buildUrl(`/addresses/${infoAddress}`)
 
 		this.addressResult = await fetch(infoAddressUrl).then(response => {
 			return response.json()
@@ -1092,9 +1085,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getAddressUserAvatar(avatarAddress) {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const nameUrl = `${nodeUrl}/names/address/${avatarAddress}?limit=0&reverse=true`
+		const nameUrl = this.buildUrl(`/names/address/${avatarAddress}?limit=0&reverse=true`)
 
 		await fetch(nameUrl).then(res => {
 			return res.json()
@@ -1105,18 +1096,16 @@ class UserInfoView extends connect(store)(LitElement) {
 					this.imageName = item.name
 				})
 			} else {
-				this.infoAccountName = "No registered name"
-				this.imageName = avatarAddress
+				this.infoAccountName = this.infoAccountName || avatarAddress || translate('general.noRegisteredName')
+				this.imageName = this.infoAccountName
 			}
 		})
 
-		this.imageUrl = `${nodeUrl}/arbitrary/THUMBNAIL/${this.imageName}/qortal_avatar?async=true`
+		this.imageUrl = this.buildUrl(`/arbitrary/THUMBNAIL/${this.imageName}/qortal_avatar?async=true`)
 	}
 
 	async getAddressUserBalance(balanceAddress) {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const balanceAddressUrl = `${nodeUrl}/addresses/balance/${balanceAddress}`
+		const balanceAddressUrl = this.buildUrl(`/addresses/balance/${balanceAddress}`)
 
 		const qortalBalanceInfo = await fetch(balanceAddressUrl).then(res => {
 			return res.json()
@@ -1130,13 +1119,11 @@ class UserInfoView extends connect(store)(LitElement) {
 		this.startMinting = []
 
 		const checkBlocks = this.addressResult.blocksMinted + this.addressResult.blocksMintedAdjustment
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
 
 		if (checkBlocks === 0) {
-			this.startMintTime = get("explorerpage.exp16")
+			this.startMintTime = get('explorerpage.exp16')
 		} else {
-			const rewardshareUrl = `${nodeUrl}/transactions/search?txType=REWARD_SHARE&address=${mintAddress}&confirmationStatus=CONFIRMED&limit=1&reverse=false`
+			const rewardshareUrl = this.buildUrl(`/transactions/search?txType=REWARD_SHARE&address=${mintAddress}&confirmationStatus=CONFIRMED&limit=1&reverse=false`)
 
 			this.startMinting = await fetch(rewardshareUrl).then(response => {
 				return response.json()
@@ -1156,7 +1143,7 @@ class UserInfoView extends connect(store)(LitElement) {
 
 	founderBadge() {
 		if (this.addressResult.flags === 1) {
-			return html`<span class="founder">${translate("explorerpage.exp6")}</span>`
+			return html`<span class="founder">${translate('explorerpage.exp6')}</span>`
 		} else {
 			return html``
 		}
@@ -1164,9 +1151,9 @@ class UserInfoView extends connect(store)(LitElement) {
 
 	founderStatus() {
 		if (this.addressResult.flags === 1) {
-			return html`<span style="color: green;">${translate("general.yes")}</span>`
+			return html`<span style="color: green;">${translate('general.yes')}</span>`
 		} else {
-			return html`<span style="color: red;">${translate("general.no")}</span>`
+			return html`<span style="color: red;">${translate('general.no')}</span>`
 		}
 	}
 
@@ -1179,9 +1166,7 @@ class UserInfoView extends connect(store)(LitElement) {
 		this.totalReceived = 0
 
 		const paymentsAddress = this.displayAddress
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const paymentsUrl = `${nodeUrl}/transactions/address/${paymentsAddress}?limit=0&reverse=true`
+		const paymentsUrl = this.buildUrl(`/transactions/address/${paymentsAddress}?limit=0&reverse=true`)
 
 		const paymentsAll = await fetch(paymentsUrl).then(response => {
 			return response.json()
@@ -1190,7 +1175,7 @@ class UserInfoView extends connect(store)(LitElement) {
 		this.allPayments = paymentsAll.map(item => {
 			const searchType = item.type
 
-			if (searchType == "PAYMENT") {
+			if (searchType == 'PAYMENT') {
 				return {
 					timestamp: item.timestamp,
 					creatorAddress: item.creatorAddress,
@@ -1262,9 +1247,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getBoughtBTCGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesBoughtBTCUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=BITCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesBoughtBTCUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=BITCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myBTCAddress = this.displayAddress
 
 		const boughtBTCTradesAll = await fetch(tradesBoughtBTCUrl).then(response => {
@@ -1284,9 +1267,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getBoughtLTCGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesBoughtLTCUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=LITECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesBoughtLTCUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=LITECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myLTCAddress = this.displayAddress
 
 		const boughtLTCTradesAll = await fetch(tradesBoughtLTCUrl).then(response => {
@@ -1306,9 +1287,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getBoughtDOGEGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesBoughtDOGEUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=DOGECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesBoughtDOGEUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=DOGECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myDOGEAddress = this.displayAddress
 
 		const boughtDOGETradesAll = await fetch(tradesBoughtDOGEUrl).then(response => {
@@ -1328,9 +1307,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getBoughtDGBGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesBoughtDGBUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=DIGIBYTE&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesBoughtDGBUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=DIGIBYTE&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myDGBAddress = this.displayAddress
 
 		const boughtDGBTradesAll = await fetch(tradesBoughtDGBUrl).then(response => {
@@ -1350,9 +1327,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getBoughtRVNGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesBoughtRVNUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=RAVENCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesBoughtRVNUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=RAVENCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myRVNAddress = this.displayAddress
 
 		const boughtRVNTradesAll = await fetch(tradesBoughtRVNUrl).then(response => {
@@ -1372,9 +1347,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getBoughtARRRGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesBoughtARRRUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=PIRATECHAIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesBoughtARRRUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=PIRATECHAIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myARRRAddress = this.displayAddress
 
 		const boughtARRRTradesAll = await fetch(tradesBoughtARRRUrl).then(response => {
@@ -1394,9 +1367,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getSoldBTCGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesSoldBTCUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=BITCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesSoldBTCUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=BITCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myBTCAddress = this.displayAddress
 
 		const soldBTCTradesAll = await fetch(tradesSoldBTCUrl).then(response => {
@@ -1416,9 +1387,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getSoldLTCGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesSoldLTCUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=LITECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesSoldLTCUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=LITECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myLTCAddress = this.displayAddress
 
 		const soldLTCTradesAll = await fetch(tradesSoldLTCUrl).then(response => {
@@ -1438,9 +1407,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getSoldDOGEGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesSoldDOGEUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=DOGECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesSoldDOGEUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=DOGECOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myDOGEAddress = this.displayAddress
 
 		const soldDOGETradesAll = await fetch(tradesSoldDOGEUrl).then(response => {
@@ -1460,9 +1427,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getSoldDGBGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesSoldDGBUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=DIGIBYTE&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesSoldDGBUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=DIGIBYTE&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myDGBAddress = this.displayAddress
 
 		const soldDGBTradesAll = await fetch(tradesSoldDGBUrl).then(response => {
@@ -1482,9 +1447,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getSoldRVNGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesSoldRVNUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=RAVENCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesSoldRVNUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=RAVENCOIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myRVNAddress = this.displayAddress
 
 		const soldRVNTradesAll = await fetch(tradesSoldRVNUrl).then(response => {
@@ -1504,9 +1467,7 @@ class UserInfoView extends connect(store)(LitElement) {
 	}
 
 	async getSoldARRRGridItems() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-		const tradesSoldARRRUrl = `${nodeUrl}/crosschain/trades?foreignBlockchain=PIRATECHAIN&minimumTimestamp=1597310000000&limit=0&reverse=true`
+		const tradesSoldARRRUrl = this.buildUrl('/crosschain/trades?foreignBlockchain=PIRATECHAIN&minimumTimestamp=1597310000000&limit=0&reverse=true')
 		const myARRRAddress = this.displayAddress
 
 		const soldARRRTradesAll = await fetch(tradesSoldARRRUrl).then(response => {
@@ -1632,6 +1593,10 @@ class UserInfoView extends connect(store)(LitElement) {
 
 	closeShowAllPaymentsDialog() {
 		this.shadowRoot.getElementById('showAllPaymentsDialog').close()
+	}
+
+	buildUrl(path) {
+		return buildRequestUrl(path, store.getState())
 	}
 
 	isEmptyArray(arr) {

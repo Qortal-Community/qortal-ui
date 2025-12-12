@@ -10,7 +10,7 @@ import {
 	objectToBase64,
 	uint8ArrayToObject
 } from '../../../../plugins/plugins/core/components/qdn-action-encryption'
-import { translate } from '../../../translate'
+import { get, translate } from '../../../translate'
 import { saveSettingsQdnStyles } from '../../styles/core-css'
 import ShortUniqueId from 'short-unique-id'
 import WebWorker from '../WebWorkerFile.js'
@@ -19,6 +19,7 @@ import '../notification-view/popover'
 import '@material/mwc-icon'
 import '@polymer/paper-spinner/paper-spinner-lite.js'
 import '@vaadin/tooltip'
+import { buildRequestUrl, isSelectedNodePublic } from '../../utils/node'
 
 class SaveSettingsQdn extends connect(store)(LitElement) {
 	static get properties() {
@@ -52,8 +53,6 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 		this.hasAttemptedToFetchResource = false
 		this.resourceExists = undefined
 		this.settingsRawData = null
-		this.nodeUrl = this.getNodeUrl()
-		this.myNode = this.getMyNode()
 		this.valuesToBeSavedOnQdn = {}
 		this.isSaving = false
 		this.fee = null
@@ -66,19 +65,19 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 	render() {
 		return html`
 			${this.isSaving || (!this.error && this.resourceExists === undefined) ?
-				html`
+		html`
 					<paper-spinner-lite active style="display: block; margin: 0 auto;"></paper-spinner-lite>
 				` : !this.name ? html`
 					<mwc-icon
 						id="profile-icon"
 						class=${'notActive'}
 						@click=${() => {
-							const target = this.shadowRoot.getElementById('popover-notification');
-							const popover = this.shadowRoot.querySelector('popover-component');
-							if (popover) {
-								popover.openPopover(target);
-							}
-						}}
+		const target = this.shadowRoot.getElementById('popover-notification')
+		const popover = this.shadowRoot.querySelector('popover-component')
+		if (popover) {
+			popover.openPopover(target)
+		}
+	}}
 						style="user-select:none;cursor:pointer"
 					>
 						save
@@ -101,29 +100,29 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 							<div
 								class="accept-button"
 								@click="${() => {
-									store.dispatch(
-										setNewTab({
-											url: `group-management`,
-											id: this.uid.rnd(),
-											myPlugObj: {
-												url: 'name-registration',
-												domain: 'core',
-												page: 'name-registration/index.html',
-												title: 'Name Registration',
-												icon: 'vaadin:user-check',
-												mwcicon: 'manage_accounts',
-												pluginNumber: 'plugin-qCmtXAQmtu',
-												menus: [],
-												parent: fals
-											},
-											openExisting: true
-										})
-									);
-									const popover = this.shadowRoot.querySelector('popover-component');
-									if (popover) {
-										popover.closePopover();
-									}
-								}}"
+		store.dispatch(
+			setNewTab({
+				url: 'group-management',
+				id: this.uid.rnd(),
+				myPlugObj: {
+					url: 'name-registration',
+					domain: 'core',
+					page: 'name-registration/index.html',
+					title: 'Name Registration',
+					icon: 'vaadin:user-check',
+					mwcicon: 'manage_accounts',
+					pluginNumber: 'plugin-qCmtXAQmtu',
+					menus: [],
+					parent: fals
+				},
+				openExisting: true
+			})
+		)
+		const popover = this.shadowRoot.querySelector('popover-component')
+		if (popover) {
+			popover.closePopover()
+		}
+	}}"
 							>
 								${translate('profile.profile2')}
 							</div>
@@ -134,15 +133,15 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 						id="save-icon"
 						class=${Object.values(this.valuesToBeSavedOnQdn).length > 0 || this.resourceExists === false? 'active' : 'notActive'}
 						@click=${() => {
-							if (Object.values(this.valuesToBeSavedOnQdn).length > 0 || this.resourceExists === false) {
-								if (!this.fee) return;
-								const target = this.shadowRoot.getElementById('popover-notification');
-								const popover = this.shadowRoot.querySelector('popover-component');
-								if (popover) {
-									popover.openPopover(target);
-								}
-							}
-						}}
+		if (Object.values(this.valuesToBeSavedOnQdn).length > 0 || this.resourceExists === false) {
+			if (!this.fee) return
+			const target = this.shadowRoot.getElementById('popover-notification')
+			const popover = this.shadowRoot.querySelector('popover-component')
+			if (popover) {
+				popover.openPopover(target)
+			}
+		}
+	}}
 						style="user-select:none"
 					>
 						save
@@ -153,10 +152,10 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 						hover-delay=${300}
 						hide-delay=${1}
 						text=${
-							this.error ? translate('save.saving1')
-							: Object.values(this.valuesToBeSavedOnQdn).length > 0 || this.resourceExists === false
-							? translate('save.saving3') : translate('save.saving2')
-						}
+	this.error ? translate('save.saving1')
+		: Object.values(this.valuesToBeSavedOnQdn).length > 0 || this.resourceExists === false
+			? translate('save.saving3') : translate('save.saving2')
+}
 					></vaadin-tooltip>
 					<popover-component for="save-icon" message="">
 						<div style="margin-bottom:20px">
@@ -168,33 +167,33 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 							<div
 								class="undo-button"
 								@click="${() => {
-									localStorage.setItem('temp-settings-data', JSON.stringify({}));
-									this.valuesToBeSavedOnQdn = {};
-									const popover = this.shadowRoot.querySelector('popover-component');
-									if (popover) {
-										popover.closePopover();
-									}
-									this.getGeneralSettingsQdn();
-								}}"
+		localStorage.setItem('temp-settings-data', JSON.stringify({}))
+		this.valuesToBeSavedOnQdn = {}
+		const popover = this.shadowRoot.querySelector('popover-component')
+		if (popover) {
+			popover.closePopover()
+		}
+		this.getGeneralSettingsQdn()
+	}}"
 							>
 								${translate('save.saving4')}
 							</div>
 							<div
 								class="accept-button"
 								@click="${() => {
-									this.saveToQdn();
-									const popover = this.shadowRoot.querySelector('popover-component');
-									if (popover) {
-										popover.closePopover();
-									}
-								}}"
+		this.saveToQdn()
+		const popover = this.shadowRoot.querySelector('popover-component')
+		if (popover) {
+			popover.closePopover()
+		}
+	}}"
 							>
 								${translate('browserpage.bchange28')}
 							</div>
 						</div>
 					</popover-component>
 				`
-			}
+}
 		`
 	}
 
@@ -202,17 +201,8 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 		// ...
 	}
 
-	getNodeUrl() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		return myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-	}
-
-	getMyNode() {
-		return store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-	}
-
 	async getRawData(dataItem) {
-		const url = `${this.nodeUrl}/arbitrary/${dataItem.service}/${dataItem.name}/${dataItem.identifier}?encoding=base64`
+		const url = buildRequestUrl(`/arbitrary/${dataItem.service}/${dataItem.name}/${dataItem.identifier}?encoding=base64`, store.getState())
 		const res = await fetch(url)
 		const data = await res.text()
 		if (data.error) throw new Error('Cannot retrieve your data from qdn')
@@ -221,11 +211,16 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 	}
 
 	async getMyFollowedNames() {
+		if (isSelectedNodePublic(store.getState())) {
+			parentEpml.request('showSnackBar', `${get('publicNode.actionBlocked')}`)
+			return []
+		}
+
 		let myFollowedNames = []
 
 		try {
 			myFollowedNames = await parentEpml.request('apiCall', {
-				url: `/lists/followedNames?apiKey=${this.myNode.apiKey}`
+				url: buildRequestUrl('/lists/followedNames', store.getState())
 			})
 		} catch (error) { }
 
@@ -233,10 +228,15 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 	}
 
 	async followNames(names) {
-		let namesJsonString = JSON.stringify({ "items": names })
+		if (isSelectedNodePublic(store.getState())) {
+			parentEpml.request('showSnackBar', `${get('publicNode.actionBlocked')}`)
+			return false
+		}
+
+		let namesJsonString = JSON.stringify({ 'items': names })
 
 		return await parentEpml.request('apiCall', {
-			url: `/lists/followedNames?apiKey=${this.myNode.apiKey}`,
+			url: buildRequestUrl('/lists/followedNames', store.getState()),
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json'
@@ -335,7 +335,7 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 
 	async getGeneralSettingsQdn() {
 		try {
-			this.error = ""
+			this.error = ''
 			this.fee = await this.getArbitraryFee()
 			this.hasAttemptedToFetchResource = true
 			let resource
@@ -348,14 +348,14 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 			if (!nameObject) {
 				this.name = null
 				this.error = 'no name'
-				throw new Error('no name')
+				return false
 			}
 
 			const name = nameObject.name
 			this.name = name
 			this.hasName = true
 			this.error = ''
-			const url = `${this.nodeUrl}/arbitrary/resources/search?service=DOCUMENT_PRIVATE&mode=ALL&identifier=qortal_general_settings&name=${name}&prefix=true&exactmatchnames=true&excludeblocked=true&limit=20`
+			const url = buildRequestUrl(`/arbitrary/resources/search?service=DOCUMENT_PRIVATE&mode=ALL&identifier=qortal_general_settings&name=${name}&prefix=true&exactmatchnames=true&excludeblocked=true&limit=20`, store.getState())
 			const res = await fetch(url)
 			let data = ''
 
@@ -421,7 +421,7 @@ class SaveSettingsQdn extends connect(store)(LitElement) {
 
 	async getArbitraryFee() {
 		const timestamp = Date.now()
-		const url = `${this.nodeUrl}/transactions/unitfee?txType=ARBITRARY&timestamp=${timestamp}`
+		const url = buildRequestUrl(`/transactions/unitfee?txType=ARBITRARY&timestamp=${timestamp}`, store.getState())
 		const response = await fetch(url)
 
 		if (!response.ok) {

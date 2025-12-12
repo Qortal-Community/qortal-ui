@@ -2,6 +2,7 @@ import { html, LitElement } from 'lit'
 import { connect } from 'pwa-helpers'
 import { store } from '../store'
 import { appInfoStyles } from '../styles/core-css'
+import { buildRequestUrl } from '../utils/node'
 
 // Multi language support
 import { translate } from '../../translate'
@@ -31,10 +32,10 @@ class AppInfo extends connect(store)(LitElement) {
 	render() {
 		return html`
 			<div id="profileInMenu">
-				<span class="info">${translate("appinfo.uiversion")}: ${this.nodeConfig.version ? this.nodeConfig.version : ''}</span>
+				<span class="info">${translate('appinfo.uiversion')}: ${this.nodeConfig.version ? this.nodeConfig.version : ''}</span>
 				${this._renderCoreVersion()}
-				<span class="info">${translate("appinfo.blockheight")}: ${this.nodeInfo.height ? this.nodeInfo.height : ''}  <span class=${this.cssStatus}>${this._renderStatus()}</span></span>
-				<span class="info">${translate("appinfo.peers")}: ${this.nodeInfo.numberOfConnections ? this.nodeInfo.numberOfConnections : ''}
+				<span class="info">${translate('appinfo.blockheight')}: ${this.nodeInfo.height ? this.nodeInfo.height : ''}  <span class=${this.cssStatus}>${this._renderStatus()}</span></span>
+				<span class="info">${translate('appinfo.peers')}: ${this.nodeInfo.numberOfConnections ? this.nodeInfo.numberOfConnections : ''}
 			</div>
 		`
 	}
@@ -50,9 +51,7 @@ class AppInfo extends connect(store)(LitElement) {
 	}
 
 	async getNodeInfo() {
-		const appinfoNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const appinfoUrl = appinfoNode.protocol + '://' + appinfoNode.domain + ':' + appinfoNode.port
-		const url = `${appinfoUrl}/admin/status`
+		const url = buildRequestUrl('/admin/status', store.getState())
 
 		await fetch(url).then(response => {
 			return response.json()
@@ -64,9 +63,8 @@ class AppInfo extends connect(store)(LitElement) {
 	}
 
 	async getCoreInfo() {
-		const appinfoNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const appinfoUrl = appinfoNode.protocol + '://' + appinfoNode.domain + ':' + appinfoNode.port
-		const url = `${appinfoUrl}/admin/info`
+		if (this.blocked) return
+		const url = buildRequestUrl('/admin/info', store.getState())
 
 		await fetch(url).then(response => {
 			return response.json()
@@ -80,13 +78,13 @@ class AppInfo extends connect(store)(LitElement) {
 	_renderStatus() {
 		if (this.nodeInfo.isMintingPossible === true && this.nodeInfo.isSynchronizing === true) {
 			this.cssStatus = 'blue'
-			return html`${translate("appinfo.minting")}`
+			return html`${translate('appinfo.minting')}`
 		} else if (this.nodeInfo.isMintingPossible === true && this.nodeInfo.isSynchronizing === false) {
 			this.cssStatus = 'blue'
-			return html`${translate("appinfo.minting")}`
+			return html`${translate('appinfo.minting')}`
 		} else if (this.nodeInfo.isMintingPossible === false && this.nodeInfo.isSynchronizing === true) {
 			this.cssStatus = 'black'
-			return html`(${translate("appinfo.synchronizing")}... ${this.nodeInfo.syncPercent !== undefined ? this.nodeInfo.syncPercent + '%' : ''})`
+			return html`(${translate('appinfo.synchronizing')}... ${this.nodeInfo.syncPercent !== undefined ? this.nodeInfo.syncPercent + '%' : ''})`
 		} else if (this.nodeInfo.isMintingPossible === false && this.nodeInfo.isSynchronizing === false) {
 			this.cssStatus = 'black'
 			return ''
@@ -96,7 +94,7 @@ class AppInfo extends connect(store)(LitElement) {
 	}
 
 	_renderCoreVersion() {
-		return html`<span class="info">${translate("appinfo.coreversion")}: ${this.coreInfo.buildVersion ? this.coreInfo.buildVersion : ''}</span>`
+		return html`<span class="info">${translate('appinfo.coreversion')}: ${this.coreInfo.buildVersion ? this.coreInfo.buildVersion : ''}</span>`
 	}
 
 	stateChanged(state) {

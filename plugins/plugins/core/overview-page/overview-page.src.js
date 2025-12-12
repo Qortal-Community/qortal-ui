@@ -3,13 +3,15 @@ import { asyncReplace } from 'lit/directives/async-replace.js'
 import { Epml } from '../../../epml'
 import { overviewPageStyles, startMintingNowStyles, myButtonStyles } from '../components/plugins-css'
 import isElectron from 'is-electron'
-import "@material/mwc-button"
+import '@material/mwc-button'
 import '@material/mwc-dialog'
 import '@polymer/paper-spinner/paper-spinner-lite.js'
 import '@vaadin/button'
 
 // Multi language support
 import { get, registerTranslateConfig, translate, use } from '../../../../core/translate'
+import { pickDisplayName, pickDisplayNameOrAddress, avatarFallbackChar } from '../../../../core/src/utils/name'
+import { isSelectedNodePublic } from '../../../../core/src/utils/node'
 
 registerTranslateConfig({
 	loader: lang => fetch(`/language/${lang}.json`).then(res => res.json())
@@ -39,7 +41,8 @@ class OverviewPage extends LitElement {
 			myBalance: { type: Number },
 			listAccounts: { type: Array },
 			check1: { type: Boolean },
-			check2: { type: Boolean }
+			check2: { type: Boolean },
+			isPublic: { type: Boolean }
 		}
 	}
 
@@ -62,6 +65,9 @@ class OverviewPage extends LitElement {
 		this.listAccounts = []
 		this.check1 = false
 		this.check2 = false
+		this.displayName = pickDisplayName(this.accountInfo)
+		this.avatarError = false
+		this.isPublic = false
 	}
 
 	render() {
@@ -78,20 +84,20 @@ class OverviewPage extends LitElement {
 										</div>
 									</div>
 								</div>
-								<div class="card-header text-center border-0 pt-8 pt-md-4 pb-0 pb-md-4">
+									<div class="card-header text-center border-0 pt-8 pt-md-4 pb-0 pb-md-4">
 									<div class="d-flex justify-content-between">
-										<span class="btn btn-sm btn-info mr-4">${translate("walletprofile.minterlevel")} ${this.accountInfo.addressInfo.level}</span>
-										${this.renderMintingStatus()}
+										<span class="btn btn-sm btn-info mr-4">${translate('walletprofile.minterlevel')} ${this.accountInfo.addressInfo.level}</span>
+										${this.isPublic ? '' : this.renderMintingStatus()}
 									</div>
 								</div>
 								<div class="card-body pt-0 pt-md-4">
 									<div class="text-center pt-0 mt-md-3">
-										<h2>${this.accountInfo.names.length !== 0 ? this.accountInfo.names[0].name : ''}</h2>
+										<h2>${this.displayName || get('general.noRegisteredName')}</h2>
 										<div class="h3 font-weight-400">
 											${this.accountInfo.addressInfo.address}
 										</div>
-										<div class="h3 font-weight-400">
-											${translate("explorerpage.exp2")}: <span style="color: #03a9f4">${this.myBalance}</span> QORT
+																				<div class="h3 font-weight-400">
+											${translate('explorerpage.exp2')}: <span style="color: #03a9f4">${this.myBalance}</span> QORT
 										</div>
 									</div>
 									<div class="row">
@@ -99,39 +105,39 @@ class OverviewPage extends LitElement {
 											<div class="card-profile-stats d-flex justify-content-center">
 												<div>
 													<span class="heading">${this.accountInfo.addressInfo.blocksMinted + this.accountInfo.addressInfo.blocksMintedAdjustment}</span>
-													<span class="description">${translate("walletprofile.blocksminted")}</span>
+													<span class="description">${translate('walletprofile.blocksminted')}</span>
 												</div>
 											</div>
 										</div>
 									</div>
 									<div class="text-center">
 										<hr class="my-4" style="color: var(--black)">
-										<h2>${translate("walletprofile.wp3")}</h2>
+										<h2>${translate('walletprofile.wp3')}</h2>
 										<div class="row">
 											<div class="col">
 												<div class="card-profile-stats d-flex justify-content-center">
 													<div>
 														<span class="heading">${this.coreInfo.buildVersion ? this.coreInfo.buildVersion : ''}</span>
-														<span class="description">${translate("appinfo.coreversion")}</span>
+														<span class="description">${translate('appinfo.coreversion')}</span>
 													</div>
 													<div>
 														<span class="heading">${this.nodeInfo.height ? this.nodeInfo.height : ''}</span>
-														<span class="description">${translate("appinfo.blockheight")}</span>
+														<span class="description">${translate('appinfo.blockheight')}</span>
 													</div>
 													<div>
 														<span class="heading">${this.nodeInfo.numberOfConnections ? this.nodeInfo.numberOfConnections : ''}</span>
-														<span class="description">${translate("appinfo.peers")}</span>
+														<span class="description">${translate('appinfo.peers')}</span>
 													</div>
 													<div>
 														<span class="heading"><span class="${this.cssStatus2}">${this.renderSyncStatus()}</span></span>
-														<span class="description">${translate("walletprofile.wp5")}</span>
+														<span class="description">${translate('walletprofile.wp5')}</span>
 													</div>
 												</div>
 											</div>
 										</div>
 									</div>
 									<div class="h5 float-right opacity06">
-										${translate("appinfo.uiversion")}: <span style="color: #03a9f4">${this.nodeConfig.version ? this.nodeConfig.version : ''}</span>
+										${translate('appinfo.uiversion')}: <span style="color: #03a9f4">${this.nodeConfig.version ? this.nodeConfig.version : ''}</span>
 									</div>
 								</div>
 							</div>
@@ -147,11 +153,14 @@ class OverviewPage extends LitElement {
 		this.changeLanguage()
 		this.nodeConfig = window.parent.reduxStore.getState().app.nodeConfig
 		this.accountInfo = window.parent.reduxStore.getState().app.accountInfo
-
+		this.isPublic = isSelectedNodePublic(window.parent.reduxStore.getState())
+		await this.ensureAccountInfo()
 		await this.getNodeInfo()
 		await this.getCoreInfo()
+		if (!isSelectedNodePublic(window.parent.reduxStore.getState())) {
+			await this.getMintingKeysList()
+		}
 		await this.getBalanceInfo()
-		await this.getMintingKeysList()
 
 		window.addEventListener('storage', () => {
 			const checkLanguage = localStorage.getItem('qortalLanguage')
@@ -221,20 +230,32 @@ class OverviewPage extends LitElement {
 	}
 
 	renderMyErrorMsg1() {
-		return html`${translate("startminting.smchange1")}`
+		return html`${translate('startminting.smchange1')}`
 	}
 
 	async refreshItems() {
 		this.nodeConfig = window.parent.reduxStore.getState().app.nodeConfig
 		this.accountInfo = window.parent.reduxStore.getState().app.accountInfo
+		this.displayName = pickDisplayName(this.accountInfo)
+		this.avatarError = false
+		this.isPublic = isSelectedNodePublic(window.parent.reduxStore.getState())
+		await this.ensureAccountInfo()
 
 		await this.getNodeInfo()
 		await this.getCoreInfo()
+		if (!isSelectedNodePublic(window.parent.reduxStore.getState())) {
+			await this.getMintingKeysList()
+		}
 		await this.getBalanceInfo()
-		await this.getMintingKeysList()
 	}
 
 	async getMintingKeysList() {
+		if (isSelectedNodePublic(window.parent.reduxStore.getState())) {
+			this.listAccounts = []
+			this.check1 = false
+			this.check2 = false
+			return
+		}
 		this.check1 = false
 		this.check2 = false
 
@@ -266,9 +287,10 @@ class OverviewPage extends LitElement {
 	}
 
 	removeBlankKey(myPublicKey) {
-		parentEpml.request("apiCall", {
+		if (isSelectedNodePublic(window.parent.reduxStore.getState())) return
+		parentEpml.request('apiCall', {
 			url: `/admin/mintingaccounts?apiKey=${this.getApiKey()}`,
-			method: "DELETE",
+			method: 'DELETE',
 			body: myPublicKey,
 		}).then((res) => {
 			if (res === true) {
@@ -280,14 +302,16 @@ class OverviewPage extends LitElement {
 
 	renderMintingStatus() {
 		const addressInfo = window.parent.reduxStore.getState().app.accountInfo.addressInfo
-		const myMintingKey = addressInfo?.error !== 124 && +addressInfo?.level > 0
+		const addressError = addressInfo && addressInfo.error
+		const addressLevel = addressInfo && addressInfo.level !== undefined ? +addressInfo.level : 0
+		const myMintingKey = addressError !== 124 && addressLevel > 0
 
 		if (this.nodeInfo.isMintingPossible === true && this.nodeInfo.isSynchronizing === true && this.check1 === true && this.check2 === true && addressInfo.level > 0) {
 			this.cssStatus = ''
-			return html`<span class="btn btn-sm btn-info float-right">${translate("walletprofile.wp1")}</span>`
+			return html`<span class="btn btn-sm btn-info float-right">${translate('walletprofile.wp1')}</span>`
 		} else if (this.nodeInfo.isMintingPossible === true && this.nodeInfo.isSynchronizing === false && this.check1 === true && this.check2 === true && addressInfo.level > 0) {
 			this.cssStatus = ''
-			return html`<span class="btn btn-sm btn-info float-right">${translate("walletprofile.wp1")}</span>`
+			return html`<span class="btn btn-sm btn-info float-right">${translate('walletprofile.wp1')}</span>`
 		} else if (this.nodeInfo.isMintingPossible === true && this.nodeInfo.isSynchronizing === false && this.check1 === false && this.check2 === true && addressInfo.level == 0 && addressInfo.blocksMinted < 7200) {
 			return html`<span class="float-right"><start-minting-now></start-minting-now></span>`
 		} else if (this.check1 === false && this.check2 === false && myMintingKey === true) {
@@ -300,22 +324,40 @@ class OverviewPage extends LitElement {
 	renderSyncStatus() {
 		if (this.nodeInfo.isSynchronizing === true) {
 			this.cssStatus2 = 'red'
-			return html`${translate("appinfo.synchronizing")}... ${this.nodeInfo.syncPercent !== undefined ? this.nodeInfo.syncPercent + '%' : ''}`
+			return html`${translate('appinfo.synchronizing')}... ${this.nodeInfo.syncPercent !== undefined ? this.nodeInfo.syncPercent + '%' : ''}`
 		} else if (this.nodeInfo.isSynchronizing === false) {
 			this.cssStatus2 = ''
-			return html`${translate("walletprofile.wp4")}`
+			return html`${translate('walletprofile.wp4')}`
 		}
 	}
 
 	getAvatar() {
-		if (this.accountInfo.names.length === 0) {
-			return html`<img class="rounded-circle" src="/img/incognito.png">`
-		} else {
-			const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
-			const avatarUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-			const url = `${avatarUrl}/arbitrary/THUMBNAIL/${this.accountInfo.names[0].name}/qortal_avatar?async=true}`
-			return html`<img class="rounded-circle" src="${url}" onerror="this.src='/img/incognito.png';" />`
+		const fallbackChar = avatarFallbackChar(this.accountInfo)
+		const defaultImg = '/img/incognito.png'
+
+		if (!this.displayName && !fallbackChar) {
+			return html`<img class="rounded-circle" src="${defaultImg}">`
 		}
+
+		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
+		const avatarUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
+		const url = this.displayName ? `${avatarUrl}/arbitrary/THUMBNAIL/${this.displayName}/qortal_avatar?async=true` : ''
+
+		return html`
+			<div style="width: 180px; height: 180px;">
+				${this.displayName ? html`
+					<img class="rounded-circle" src="${url}" ?hidden=${this.avatarError} @error=${() => { this.avatarError = true }}>
+				` : null}
+				${(this.avatarError || !this.displayName) && fallbackChar ? html`
+					<div class="rounded-circle" style="width:180px; height:180px; display:flex; align-items:center; justify-content:center; background: var(--paper-grey-200, #e0e0e0); color: var(--black); font-size:72px;">
+						${fallbackChar}
+					</div>
+				` : null}
+				${(!fallbackChar && (this.avatarError || !this.displayName)) ? html`
+					<img class="rounded-circle" src="${defaultImg}">
+				` : null}
+			</div>
+		`
 	}
 
 	async getNodeInfo() {
@@ -362,6 +404,33 @@ class OverviewPage extends LitElement {
 	getApiKey() {
 		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
 		return myNode.apiKey
+	}
+
+	async ensureAccountInfo() {
+		const address = window.parent.reduxStore.getState().app.selectedAddress.address
+		if (!address) return
+		const info = window.parent.reduxStore.getState().app.accountInfo || {}
+		const hasAddressInfo = info.addressInfo && Object.keys(info.addressInfo).length > 0
+		const hasNames = Array.isArray(info.names) && info.names.length > 0
+		if (hasAddressInfo && hasNames) {
+			this.accountInfo = info
+			this.displayName = pickDisplayName(this.accountInfo)
+			return
+		}
+		try {
+			const [names, addressInfo] = await Promise.all([
+				parentEpml.request('apiCall', { url: `/names/address/${address}` }),
+				parentEpml.request('apiCall', { url: `/addresses/${address}` })
+			])
+			this.accountInfo = {
+				...info,
+				names: Array.isArray(names) ? names : [],
+				addressInfo: addressInfo || {}
+			}
+			this.displayName = pickDisplayName(this.accountInfo)
+		} catch (error) {
+			// best effort
+		}
 	}
 
 	isEmptyArray(arr) {
@@ -438,10 +507,12 @@ class StartMintingNow extends LitElement {
 	}
 
 	async changeStatus(value) {
-		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
+		const storeState = window.parent.reduxStore.getState()
+		const nodeConfig = storeState.app.nodeConfig
+		const myNode = nodeConfig.knownNodes[nodeConfig.node]
 		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
 		this.status = value
-		const address = window.parent.reduxStore.getState().app?.selectedAddress?.address
+		const address = storeState.app && storeState.app.selectedAddress ? storeState.app.selectedAddress.address : undefined
 
 		const findMintingAccountFromOtherUser = this.mintingAccountData.find((ma) => ma.recipientAccount === address && ma.mintingAccount !== address)
 
@@ -461,10 +532,12 @@ class StartMintingNow extends LitElement {
 			})
 		}
 
+		const hasForeignKey = findMintingAccountFromOtherUser && Array.isArray(findMintingAccountFromOtherUser.publicKey) && findMintingAccountFromOtherUser.publicKey[0]
+
 		try {
-			if (findMintingAccountFromOtherUser && findMintingAccountFromOtherUser?.publicKey[0]) {
+			if (hasForeignKey) {
 				await removeMintingAccount(
-					findMintingAccountFromOtherUser?.publicKey[0]
+					findMintingAccountFromOtherUser.publicKey[0]
 				)
 			}
 		} catch (error) {
@@ -503,7 +576,7 @@ class StartMintingNow extends LitElement {
 			if (!stop) {
 				stop = true
 				try {
-					const address = window.parent.reduxStore.getState().app?.selectedAddress?.address
+					const address = storeState.app && storeState.app.selectedAddress ? storeState.app.selectedAddress.address : undefined
 					const myRewardShareArray = await rewardShares(address)
 					if (myRewardShareArray.length > 0) {
 						clearInterval(interval)
@@ -612,11 +685,11 @@ class StartMintingNow extends LitElement {
 						label="${translate('becomeMinterPage.bchange18')}"
 						?isLoading=${false}
 						.onClick=${async () => {
-							await startMinting()
-							if (this.errorMsg) {
-								parentEpml.request('showSnackBar', `${this.errorMsg}`)
-							}
-						}}
+		await startMinting()
+		if (this.errorMsg) {
+			parentEpml.request('showSnackBar', `${this.errorMsg}`)
+		}
+	}}
 					>
 					</my-button>
 				</div>
@@ -635,21 +708,21 @@ class StartMintingNow extends LitElement {
 							<ul>
 								<li class="row between">
 									<p>
-										1. ${translate("startminting.smchange5")}
+										1. ${translate('startminting.smchange5')}
 									</p>
 									<div class=${`smallLoading marginLoader ${this.status !== 1 && 'hide'}`}></div>
 								</li>
 
 								<li class=${`row between ${this.status < 2 && 'inactiveText'}`}>
 									<p>
-										2. ${translate("startminting.smchange6")}
+										2. ${translate('startminting.smchange6')}
 									</p>
 									<div class=${`smallLoading marginLoader ${this.status !== 2 && 'hide'}`}></div>
 								</li>
 
 								<li class=${`row between ${this.status < 3 && 'inactiveText'}`}>
 									<p>
-										3. ${translate("startminting.smchange7")}
+										3. ${translate('startminting.smchange7')}
 									</p>
 									<div class="row no-width">
 										<div class=${`smallLoading marginLoader marginRight ${this.status !== 3 && 'hide'}`} ></div> <p>${asyncReplace(this.timer)}</p>
@@ -658,14 +731,14 @@ class StartMintingNow extends LitElement {
 
 								<li class=${`row between ${this.status < 4 && 'inactiveText'}`}>
 									<p>
-										4. ${translate("startminting.smchange8")}
+										4. ${translate('startminting.smchange8')}
 									</p>
 									<div class=${`smallLoading marginLoader ${this.status !== 4 && 'hide'}`}></div>
 								</li>
 
 								<li class=${`row between ${this.status < 5 && 'inactiveText'}`}>
 									<p>
-										5. ${translate("startminting.smchange9")}
+										5. ${translate('startminting.smchange9')}
 									</p>
 								</li>
 							</ul>
@@ -681,17 +754,17 @@ class StartMintingNow extends LitElement {
 								<mwc-button
 									slot="primaryAction"
 									@click=${() => {
-										this.openDialogRewardShare = false
-										this.errorMsg = ''
-									}}
+		this.openDialogRewardShare = false
+		this.errorMsg = ''
+	}}
 									class="red"
 								>
-									${translate("general.close")}
+									${translate('general.close')}
 								</mwc-button>
 							` : ''}
 						</div>
 					</div>
-				` : ""}
+				` : ''}
 			` : html`
 				<div class="start-minting-wrapper">
 					<a href="../become-minter/index.html">

@@ -1,6 +1,6 @@
 import { html, LitElement } from 'lit'
 import { Epml } from '../../../epml'
-import { generateIdFromAddresses } from '../../utils/functions'
+import { generateIdFromAddresses, getMyNameFromStore } from '../../utils/functions'
 import { chatRightPanelResourcesStyles, imageParentStyles } from './plugins-css'
 import './WrapperModal'
 import './TipUser'
@@ -73,7 +73,7 @@ class ChatRightPanelResources extends LitElement {
 		this.successMessage = ''
 		this.images = []
 		this.viewImage = false
-		this.myName = window.parent.reduxStore.getState().app.accountInfo.names[0].name
+		this.myName = getMyNameFromStore({ allowActiveName: false })
 		this.myAddress = window.parent.reduxStore.getState().app.selectedAddress.address
 		this.autoView = false
 		this.onlyMyImages = true
@@ -83,7 +83,7 @@ class ChatRightPanelResources extends LitElement {
 		return html`
 			<div class="container">
 				<div class="close-row" style="margin-top: 15px">
-					<mwc-icon @click=${() => {this.getMoreImages(true);}} style="color: var(--black); cursor:pointer;">refresh</mwc-icon>
+					<mwc-icon @click=${() => {this.getMoreImages(true)}} style="color: var(--black); cursor:pointer;">refresh</mwc-icon>
 					<vaadin-icon class="top-bar-icon" @click=${() => this.toggle(false)} style="margin: 0px 10px" icon="vaadin:close" slot="icon"></vaadin-icon>
 				</div>
 				<div class="checkbox-row">
@@ -96,10 +96,10 @@ class ChatRightPanelResources extends LitElement {
 				</div>
 				<div id="viewElement" class="container-body">
 					${this.images.map((image) => {
-						return html`
+		return html`
 							<image-parent .repost=${this.repost} .image=${image} ?autoView=${this.autoView}></image-parent>
 						`
-					})}
+	})}
 					<div id='downObserver'></div>
 				</div>
 			</div>
@@ -113,7 +113,9 @@ class ChatRightPanelResources extends LitElement {
 	}
 
 	async getMoreImages(reset) {
+		if (!this._chatId && this._chatId !== 0 && this._chatId !== '0') return
 		try {
+			this.myName = getMyNameFromStore({ allowActiveName: false })
 			if (reset) {
 				this.images = []
 			}
@@ -149,8 +151,10 @@ class ChatRightPanelResources extends LitElement {
 
 	async updated(changedProperties) {
 		if (changedProperties && changedProperties.has('_chatId')) {
-			this.images = []
-			await this.getMoreImages(true)
+			if (this._chatId || this._chatId === 0 || this._chatId === '0') {
+				this.images = []
+				await this.getMoreImages(true)
+			}
 		}
 
 		if (changedProperties && changedProperties.has('onlyMyImages')) {
@@ -269,53 +273,52 @@ class ImageParent extends LitElement {
 		this.isImgLoaded = false
 		this.images = []
 		this.viewImage = false
-		this.myName = window.parent.reduxStore.getState().app.accountInfo.names[0].name
 	}
 
 	render() {
 		return html`
 			${!this.autoView && !this.viewImage && this.myName !== this.image.name ?
-				html`
+		html`
 					<div class="message-myBg">
 						<div class="message-user-info">
 							<span class="message-data-name">${this.image.name}</span>
 						</div>
-						<div @click=${() => {this.viewImage = true;}} class=${[`image-container`].join(' ')} style="height: 200px">
+						<div @click=${() => {this.viewImage = true}} class=${['image-container'].join(' ')} style="height: 200px">
 							<div style="display:flex;width:100%;height:100%;justify-content:center;align-items:center;cursor:pointer;color:var(--black);">
 								${translate('chatpage.cchange40')}
 							</div>
 						</div>
 					</div>
 				`
-				: html``
-			}
+		: html``
+}
 			${this.autoView || this.viewImage || this.myName === this.image.name ?
-				html`
+		html`
 					<div class="message-myBg">
 						<div class="message-user-info">
 							<span class="message-data-name">${this.image.name}</span>
 						</div>
 						<reusable-image
 							.resource=${{
-								name: this.image.name,
-								service: this.image.service,
-								identifier: this.image.identifier
-							}}
+		name: this.image.name,
+		service: this.image.service,
+		identifier: this.image.identifier
+	}}
 							.onLoad=${() => this.onLoad()}
 						>
 						</reusable-image>
 						${this.isImgLoaded ?
-							html`
+		html`
 								<div class="actions-parent">
 									<button class="repost-btn" @click=${() => this.repost(this.image)}>repost</button>
 								</div>
 							`
-							: ''
-						}
+		: ''
+}
 					</div>
 				`
-				: ''
-			}
+		: ''
+}
 		`
 	}
 

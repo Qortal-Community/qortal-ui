@@ -1,8 +1,10 @@
 import { html, LitElement } from 'lit'
 import { Epml } from '../../../../epml'
 import { modalHelper } from '../../../utils/classes'
+import { shouldFetchMetadata, pickPublishName } from './publish-helpers.src'
 import { publishDataStyles } from '../../components/plugins-css'
 import isElectron from 'is-electron'
+import { isPublicNode } from '../../../../../core/src/constants/nodes'
 import '@material/mwc-button'
 import '@material/mwc-dialog'
 import '@material/mwc-list/mwc-list-item.js'
@@ -16,6 +18,9 @@ import { get, registerTranslateConfig, translate, use } from '../../../../../cor
 registerTranslateConfig({
 	loader: lang => fetch(`/language/${lang}.json`).then(res => res.json())
 })
+
+const MAX_PUBLISH_BYTES = 2 * 1024 * 1024 * 1024 // 2 GB
+const MAX_PUBLIC_PUBLISH_BYTES = 500 * 1024 * 1024 // 500 MB
 
 const parentEpml = new Epml({ type: 'WINDOW', source: window.parent })
 
@@ -32,11 +37,13 @@ class PublishData extends LitElement {
 			showIdentifier: { type: Boolean },
 			showMetadata: { type: Boolean },
 			tags: { type: Array },
+			tagValues: { type: Array },
+			titleValue: { type: String },
+			descriptionValue: { type: String },
 			serviceLowercase: { type: String },
 			metadata: { type: Array },
 			categories: { type: Array },
 			names: { type: Array },
-			myRegisteredName: { type: String },
 			selectedName: { type: String },
 			path: { type: String },
 			portForwardingEnabled: { type: Boolean },
@@ -46,6 +53,7 @@ class PublishData extends LitElement {
 			errorMessage: { type: String },
 			loading: { type: Boolean },
 			btnDisable: { type: Boolean },
+			metadataLoading: { type: Boolean },
 			theme: { type: String, reflect: true }
 		}
 	}
@@ -60,6 +68,7 @@ class PublishData extends LitElement {
 
 	constructor() {
 		super()
+		this._lastFetchedName = ''
 		this.showName = false
 		this.showService = false
 		this.showIdentifier = false
@@ -71,26 +80,26 @@ class PublishData extends LitElement {
 		this.service = urlParams.get('service')
 		this.identifier = urlParams.get('identifier')
 		this.category = urlParams.get('category')
-		this.uploadType = urlParams.get('uploadType') !== "null" ? urlParams.get('uploadType') : "file"
+		this.uploadType = urlParams.get('uploadType') !== 'null' ? urlParams.get('uploadType') : 'file'
 
-		if (urlParams.get('showName') === "true") {
+		if (urlParams.get('showName') === 'true') {
 			this.showName = true
 		}
 
-		if (urlParams.get('showService') === "true") {
+		if (urlParams.get('showService') === 'true') {
 			this.showService = true
 		}
 
-		if (urlParams.get('showIdentifier') === "true") {
+		if (urlParams.get('showIdentifier') === 'true') {
 			this.showIdentifier = true
 		}
 
-		if (urlParams.get('showMetadata') === "true") {
+		if (urlParams.get('showMetadata') === 'true') {
 			this.showMetadata = true
 		}
 
 		if (this.identifier != null) {
-			if (this.identifier === "null" || this.identifier.trim().length == 0) {
+			if (this.identifier === 'null' || this.identifier.trim().length == 0) {
 				this.identifier = null
 			}
 		}
@@ -98,31 +107,70 @@ class PublishData extends LitElement {
 		// Default to true so the message doesn't appear and disappear quickly
 		this.portForwardingEnabled = true
 		this.names = []
-		this.myRegisteredName = ''
-		this.selectedName = 'invalid'
+		this.selectedName = ''
 		this.path = ''
 		this.successMessage = ''
 		this.generalMessage = ''
 		this.errorMessage = ''
 		this.loading = false
 		this.btnDisable = false
+		this.metadataLoading = false
+		this.titleValue = ''
+		this.descriptionValue = ''
+		this.tagValues = ['', '', '', '', '']
 		this.theme = localStorage.getItem('qortalTheme') ? localStorage.getItem('qortalTheme') : 'light'
 
-		const fetchNames = () => {
-			parentEpml.request('apiCall', { url: `/names/address/${this.selectedAddress.address}?limit=0&reverse=true` }).then(res => {
-				setTimeout(() => {
-					this.names = res
-					if (res[0] != null) {
-						this.myRegisteredName = res[0].name
+		const fetchNames = async () => {
+			try {
+				const parentStore = window.parent && window.parent.reduxStore
+				const state = parentStore && typeof parentStore.getState === 'function' ? parentStore.getState() : {}
+				const accountInfo = (state && state.app && state.app.accountInfo) ? state.app.accountInfo : {}
+				const activeName = accountInfo && accountInfo.activeName ? accountInfo.activeName : ''
+				const primaryNameState = accountInfo && accountInfo.primaryName ? accountInfo.primaryName : ''
+				const allNames = Array.isArray(accountInfo.allNames) && accountInfo.allNames.length ? accountInfo.allNames : (accountInfo.names || [])
+
+				if (allNames.length) {
+					this.names = allNames.map(n => n.name || n)
+					this.selectedName = pickPublishName(this.names, activeName, primaryNameState)
+					this.name = this.selectedName
+					this.maybeFetchMetadata()
+					return
+				}
+
+				const primaryRes = await parentEpml.request('apiCall', { url: `/names/primary/${this.selectedAddress.address}` }).catch(() => ({}))
+				const namesRes = await parentEpml.request('apiCall', { url: `/names/address/${this.selectedAddress.address}?limit=0&reverse=false` }).catch(() => [])
+
+				const primaryName = primaryRes && primaryRes.name ? primaryRes.name : primaryNameState
+				let namesList = Array.isArray(namesRes) ? namesRes.map(n => n.name || n) : []
+				if (activeName && namesList.includes(activeName)) {
+					const idx = namesList.findIndex(n => n === activeName)
+					if (idx > 0) {
+						const [activeEntry] = namesList.splice(idx, 1)
+						namesList.unshift(activeEntry)
 					}
-				}, 1)
-			})
+				} else if (primaryName && namesList.length) {
+					const idx = namesList.findIndex(n => n === primaryName)
+					if (idx > 0) {
+						namesList.splice(idx, 1)
+						namesList.unshift(primaryName)
+					}
+				}
+				this.names = namesList
+				this.selectedName = pickPublishName(namesList, activeName, primaryName)
+				this.name = this.selectedName
+				this.maybeFetchMetadata()
+			} catch (error) {
+				console.error(error)
+				this.names = []
+				this.selectedName = ''
+				this._lastFetchedName = ''
+			}
 
 			setTimeout(fetchNames, this.config.user.nodeSettings.pingInterval)
 		}
 
 		const fetchCategories = () => {
-			parentEpml.request('apiCall', { url: `/arbitrary/categories` }).then(res => {
+			parentEpml.request('apiCall', { url: '/arbitrary/categories' }).then(res => {
 				setTimeout(() => {
 					this.categories = res
 				}, 1)
@@ -132,7 +180,7 @@ class PublishData extends LitElement {
 		}
 
 		const fetchPeersSummary = () => {
-			parentEpml.request('apiCall', { url: `/peers/summary` }).then(res => {
+			parentEpml.request('apiCall', { url: '/peers/summary' }).then(res => {
 				setTimeout(() => {
 					this.portForwardingEnabled = (res.inboundConnections != null && res.inboundConnections > 0)
 				}, 1)
@@ -171,76 +219,83 @@ class PublishData extends LitElement {
 					<div class="address-bar">
 						<mwc-button @click=${() => this.goBack()} class="address-bar-button">
 							<mwc-icon>arrow_back_ios</mwc-icon>
-							${translate("general.back")}
+							${translate('general.back')}
 						</mwc-button>
 					</div>
 					<paper-card style="width:100%; max-width:740px;">
 						<div style="margin:0; margin-top:20px;">
-							<h3 style="margin:0; padding:8px 0; text-transform: capitalize; color: var(--black);">${translate("publishpage.pchange1")} / ${translate("publishpage.pchange2")} ${this.renderUploadCategory()}</h3>
-							<p style="font-style: italic; font-size: 14px; color: var(--black);" ?hidden="${this.portForwardingEnabled}">${translate("publishpage.pchange3")}</p>
+							<h3 style="margin:0; padding:8px 0; text-transform: capitalize; color: var(--black);">${translate('publishpage.pchange1')} / ${translate('publishpage.pchange2')} ${this.renderUploadCategory()}</h3>
+							<p style="font-style: italic; font-size: 14px; color: var(--black);" ?hidden="${this.portForwardingEnabled}">${translate('publishpage.pchange3')}</p>
 							<p style="font-style: italic; font-size: 14px; color: var(--black);">${this.renderUploadSize()}</p>
 						</div>
 					</paper-card>
-					<!-- TODO: adapt this dropdown to list all names on the account. Right now it's hardcoded to a single name -->
 					<p style="display: ${this.showName ? 'block' : 'none'}">
-						<mwc-select id="registeredName" label="${translate("publishpage.pchange4")}" @selected=${(e) => this.selectName(e)} style="min-width: 130px; max-width:100%; width:100%;">
-							<mwc-list-item selected value=""></mwc-list-item>
-							<mwc-list-item value="${this.myRegisteredName}" style="color: var(--black);">${this.myRegisteredName}</mwc-list-item>
+						<mwc-select id="registeredName" label="${translate('publishpage.pchange4')}" @selected=${(e) => this.selectName(e)} style="min-width: 130px; max-width:100%; width:100%;">
+							<mwc-list-item ?selected=${!this.selectedName} value=""></mwc-list-item>
+							${(this.names || []).map((n) => html`
+								<mwc-list-item value="${n}" ?selected=${this.selectedName === n} style="color: var(--black);">${n}</mwc-list-item>
+							`)}
 						</mwc-select>
 					</p>
 					<div style="display: ${this.showMetadata ? 'block' : 'none'}">
 						<p>
-							<mwc-textfield style="width:100%;" label="${translate("publishpage.pchange5")}" id="title" type="text" value="${this.metadata != null && this.metadata.title != null ? this.metadata.title : ''}" maxLength="80"></mwc-textfield>
+						<mwc-textfield
+								style="width:100%;"
+								label="${translate('publishpage.pchange5')}"
+								id="title"
+								type="text"
+								.value="${this.titleValue || ''}"
+								maxLength="80"
+								@input=${this.onTitleInput}
+								?disabled=${this.metadataLoading}
+							></mwc-textfield>
+							<div style="text-align:right; font-size:12px; color: var(--black); margin-top:4px;">${this._byteLength(this.titleValue)}/80 bytes</div>
 						</p>
 						<p>
-							<mwc-textfield style="width:100%;" label="${translate("publishpage.pchange6")}" id="description" type="text" value="${this.metadata != null && this.metadata.description != null ? this.metadata.description : ''}" maxLength="500"></mwc-textfield>
+							<mwc-textfield
+								style="width:100%;"
+								label="${translate('publishpage.pchange6')}"
+								id="description"
+								type="text"
+								.value="${this.descriptionValue || ''}"
+								maxLength="240"
+								@input=${this.onDescriptionInput}
+								?disabled=${this.metadataLoading}
+							></mwc-textfield>
+							<div style="text-align:right; font-size:12px; color: var(--black); margin-top:4px;">${this._byteLength(this.descriptionValue)}/240 bytes</div>
 						</p>
 						<p>
-							<mwc-select id="category" label="${translate("publishpage.pchange7")}" index="0" style="min-width: 130px; max-width:100%; width:100%;">
+							<mwc-select id="category" label="${translate('publishpage.pchange7')}" index="0" style="min-width: 130px; max-width:100%; width:100%;">
 								${this.categories.map((c, index) => html`
 									<mwc-list-item style="color:var(--black)" value="${c.id}">${c.name}</mwc-list-item>
 								`)}
 							</mwc-select>
 						</p>
 						<div style="display: flex; justify-content: space-between; max-width:100%; width:100%;">
-							<mwc-textfield
-								style="width:19.6%;" id="tag1" type="text" value="${this.metadata != null && this.metadata.tags != null && this.metadata.tags[0] != null ? this.metadata.tags[0] : ''}"
-								placeholder="${translate("publishpage.pchange8")} 1"
-								maxLength="20"
-							>
-							</mwc-textfield>
-							<mwc-textfield
-								style="width:19.6%;" id="tag2" type="text" value="${this.metadata != null && this.metadata.tags != null && this.metadata.tags[1] != null ? this.metadata.tags[1] : ''}"
-								placeholder="${translate("publishpage.pchange8")} 2"
-								maxLength="20"
-							>
-							</mwc-textfield>
-							<mwc-textfield
-								style="width:19.6%;" id="tag3" type="text" value="${this.metadata != null && this.metadata.tags != null && this.metadata.tags[2] != null ? this.metadata.tags[2] : ''}"
-								placeholder="${translate("publishpage.pchange8")} 3"
-								maxLength="20"
-							>
-							</mwc-textfield>
-							<mwc-textfield
-								style="width:19.6%;" id="tag4" type="text" value="${this.metadata != null && this.metadata.tags != null && this.metadata.tags[3] != null ? this.metadata.tags[3] : ''}"
-								placeholder="${translate("publishpage.pchange8")} 4"
-								maxLength="20"
-							>
-							</mwc-textfield>
-							<mwc-textfield
-								style="width:19.6%;" id="tag5" type="text" value="${this.metadata != null && this.metadata.tags != null && this.metadata.tags[4] != null ? this.metadata.tags[4] : ''}"
-								placeholder="${translate("publishpage.pchange8")} 5"
-								maxLength="20"
-							>
-							</mwc-textfield>
+							${[1, 2, 3, 4, 5].map((num, idx) => html`
+								<div style="width:19.6%;">
+									<mwc-textfield
+										style="width:100%;"
+										id="tag${num}"
+										type="text"
+										.value="${(this.tagValues[idx] || '')}"
+										placeholder="${translate('publishpage.pchange8')} ${num}"
+										maxLength="20"
+										@input=${(e) => this.onTagInput(e, idx)}
+										?disabled=${this.metadataLoading}
+									>
+									</mwc-textfield>
+									<div style="text-align:right; font-size:12px; color: var(--black); margin-top:4px;">${(this.tagValues[idx] || '').length}/20</div>
+								</div>
+							`)}
 						</div>
 					</div>
 					${this.renderUploadField()}
 					<p style="display: ${this.showService ? 'block' : 'none'}">
-						<mwc-textfield style="width:100%;" label="${translate("publishpage.pchange9")}" id="service" type="text" value="${this.service}"></mwc-textfield>
+						<mwc-textfield style="width:100%;" label="${translate('publishpage.pchange9')}" id="service" type="text" value="${this.service}"></mwc-textfield>
 					</p>
 					<p style="display: ${this.showIdentifier ? 'block' : 'none'}">
-						<mwc-textfield style="width:100%;" label="${translate("publishpage.pchange10")}" id="identifier" type="text" value="${this.identifier != null ? this.identifier : ''}"></mwc-textfield>
+						<mwc-textfield style="width:100%;" label="${translate('publishpage.pchange10')}" id="identifier" type="text" value="${this.identifier != null ? this.identifier : ''}"></mwc-textfield>
 					</p>
 					<p style="break-word; color: var(--black);">${this.generalMessage}</p>
 					<p style="color:red">${this.errorMessage}</p>
@@ -250,23 +305,23 @@ class PublishData extends LitElement {
 					` : ''}
 					<div class="buttons">
 						<mwc-button ?disabled=${this.btnDisable} style="width:49%;" raised icon="science" @click=${(e) => {
-						this.doPublish(e, true, false)
-						}
-						}> ${translate("appspage.schange40")}</mwc-button>
+	this.doPublish(e, true, false)
+}
+}> ${translate('appspage.schange40')}</mwc-button>
 						<mwc-button ?disabled=${this.btnDisable} style="width:49%;" raised icon="send" @click=${(e) => {
-						this.doPublish(e, false, true)
-						}}> ${translate("publishpage.pchange11")}</mwc-button>
+	this.doPublish(e, false, true)
+}}> ${translate('publishpage.pchange11')}</mwc-button>
 					</div>
 				</div>
 			</div>
 			<!-- Publish With Fee Dialog -->
 			<mwc-dialog id="publishWithFeeDialog" scrimClickAction="" escapeKeyAction="">
-				<div style="text-align: center;">${translate("browserpage.bchange36")}<br>${translate("browserpage.bchange29")}</div>
+				<div style="text-align: center;">${translate('browserpage.bchange36')}<br>${translate('browserpage.bchange29')}</div>
 				<mwc-button slot="primaryAction" @click="${(e) => this.feeDialogNo(e, false, false)}" class="red">
-					${translate("general.no")}
+					${translate('general.no')}
 				</mwc-button>
 				<mwc-button slot="secondaryAction" @click="${(e) => this.feeDialogYes(e, false, true)}" class="green">
-					${translate("general.yes")}
+					${translate('general.yes')}
 				</mwc-button>
 			</mwc-dialog>
 		`
@@ -367,23 +422,23 @@ class PublishData extends LitElement {
 	}
 
 	renderUploadField() {
-		if (this.uploadType === "file") {
+		if (this.uploadType === 'file') {
 			return html`
 				<p>
 					<input style="width: 100%; background: var(--white); color: var(--black)" id="file" type="file">
 				</p>
 			`
-		} else if (this.uploadType === "zip") {
+		} else if (this.uploadType === 'zip') {
 			return html`
 				<p>
-					<span class="upload-text">${translate("publishpage.pchange12")}:</span><br />
+					<span class="upload-text">${translate('publishpage.pchange12')}:</span><br />
 					<input style="color: var(--black)" id="file" type="file" accept=".zip">
 				</p>
 			`
 		} else {
 			return html`
 				<p>
-					<mwc-textfield style="width:100%;" label="${translate("publishpage.pchange13")}" id="path" type="text" value="${this.path}"></mwc-textfield>
+					<mwc-textfield style="width:100%;" label="${translate('publishpage.pchange13')}" id="path" type="text" value="${this.path}"></mwc-textfield>
 				</p>
 			`
 		}
@@ -409,12 +464,17 @@ class PublishData extends LitElement {
 			registeredName = this.name
 		}
 
+		const availableNames = Array.isArray(this.names) ? this.names : []
+		if (!availableNames.includes(registeredName)) {
+			registeredName = availableNames[0] || registeredName
+		}
+
 		let file
 		let path
 
-		if (this.uploadType === "file" || this.uploadType === "zip") {
+		if (this.uploadType === 'file' || this.uploadType === 'zip') {
 			file = this.shadowRoot.getElementById('file').files[0]
-		} else if (this.uploadType === "path") {
+		} else if (this.uploadType === 'path') {
 			path = this.shadowRoot.getElementById('path').value
 		}
 
@@ -424,19 +484,19 @@ class PublishData extends LitElement {
 
 		if (registeredName === '') {
 			this.showName = true
-			let err1string = get("publishpage.pchange14")
+			let err1string = get('publishpage.pchange14')
 			parentEpml.request('showSnackBar', `${err1string}`)
-		} else if (this.uploadType === "file" && file == null) {
-			let err2string = get("publishpage.pchange15")
+		} else if (this.uploadType === 'file' && file == null) {
+			let err2string = get('publishpage.pchange15')
 			parentEpml.request('showSnackBar', `${err2string}`)
-		} else if (this.uploadType === "zip" && file == null) {
-			let err3string = get("publishpage.pchange16")
+		} else if (this.uploadType === 'zip' && file == null) {
+			let err3string = get('publishpage.pchange16')
 			parentEpml.request('showSnackBar', `${err3string}`)
-		} else if (this.uploadType === "path" && path === '') {
-			let err4string = get("publishpage.pchange17")
+		} else if (this.uploadType === 'path' && path === '') {
+			let err4string = get('publishpage.pchange17')
 			parentEpml.request('showSnackBar', `${err4string}`)
 		} else if (service === '') {
-			let err5string = get("publishpage.pchange18")
+			let err5string = get('publishpage.pchange18')
 			parentEpml.request('showSnackBar', `${err5string}`)
 		} else {
 			try {
@@ -460,9 +520,50 @@ class PublishData extends LitElement {
 		}
 	}
 
+	onTitleInput(e) {
+		const raw = e && e.target ? e.target.value || '' : ''
+		const limited = this._limitUtf8(raw, 80)
+		if (e && e.target && e.target.value !== limited) {
+			e.target.value = limited
+		}
+		this.titleValue = limited
+	}
+
+	onDescriptionInput(e) {
+		const raw = e && e.target ? e.target.value || '' : ''
+		const limited = this._limitUtf8(raw, 240)
+		if (e && e.target && e.target.value !== limited) {
+			e.target.value = limited
+		}
+		this.descriptionValue = limited
+	}
+
+	onTagInput(e, idx) {
+		const value = e && e.target ? e.target.value || '' : ''
+		const updated = Array.isArray(this.tagValues) ? [...this.tagValues] : ['', '', '', '', '']
+		updated[idx] = value.slice(0, 20)
+		this.tagValues = updated
+	}
+
+	_byteLength(str) {
+		if (!str) return 0
+		const encoder = new TextEncoder()
+		return encoder.encode(str).length
+	}
+
+	_limitUtf8(str, maxBytes) {
+		let value = str || ''
+		const encoder = new TextEncoder()
+		while (encoder.encode(value).length > maxBytes) {
+			value = value.slice(0, -1)
+		}
+		return value
+	}
+
 	async publishData(registeredName, path, file, service, identifier, preview, fee) {
 		this.loading = true
 		this.btnDisable = true
+		const ownedNames = Array.isArray(this.names) ? this.names : []
 
 		const validateName = async (receiverName) => {
 			return await parentEpml.request('apiCall', {
@@ -494,15 +595,19 @@ class PublishData extends LitElement {
 		}
 
 		const validate = async () => {
+			if (!ownedNames.includes(registeredName)) {
+				throw new Error(get('publishpage.pchange14'))
+			}
+
 			let validNameRes = await validateName(registeredName)
 
 			if (validNameRes.error) {
-				this.errorMessage = "Error: " + validNameRes.message
+				this.errorMessage = 'Error: ' + validNameRes.message
 				await showError(this.errorMessage)
 				throw new Error(this.errorMessage)
 			}
 
-			let err6string = get("publishpage.pchange19")
+			let err6string = get('publishpage.pchange19')
 
 			this.generalMessage = `${err6string}`
 
@@ -521,13 +626,13 @@ class PublishData extends LitElement {
 			let uploadDataRes = await uploadData(registeredName, path, file, preview, fee, feeAmount)
 
 			if (uploadDataRes.error) {
-				let err7string = get("publishpage.pchange20")
+				let err7string = get('publishpage.pchange20')
 				this.errorMessage = `${err7string}` + uploadDataRes.message
 				await showError(this.errorMessage)
 				throw new Error(this.errorMessage)
 			}
-			else if (uploadDataRes.includes("Error 500 Internal Server Error")) {
-				let err8string = get("publishpage.pchange21")
+			else if (uploadDataRes.includes('Error 500 Internal Server Error')) {
+				let err8string = get('publishpage.pchange21')
 				this.errorMessage = `${err8string}`
 				await showError(this.errorMessage)
 				throw new Error(this.errorMessage)
@@ -545,24 +650,24 @@ class PublishData extends LitElement {
 			}
 
 			if (fee) {
-				let err9string = get("publishpage.pchange26")
+				let err9string = get('publishpage.pchange26')
 				this.generalMessage = `${err9string}`
 
 			} else {
-				let err9string = get("publishpage.pchange22")
+				let err9string = get('publishpage.pchange22')
 				this.generalMessage = `${err9string}`
 			}
 
 			let signAndProcessRes = await signAndProcess(transactionBytes, fee, feeAmount)
 
 			if (signAndProcessRes.error) {
-				let err10string = get("publishpage.pchange20")
+				let err10string = get('publishpage.pchange20')
 				this.errorMessage = `${err10string}` + signAndProcessRes.message
 				await showError(this.errorMessage)
 				throw new Error(this.errorMessage)
 			}
 
-			let err11string = get("publishpage.pchange23")
+			let err11string = get('publishpage.pchange23')
 
 			this.btnDisable = false
 			this.loading = false
@@ -573,17 +678,28 @@ class PublishData extends LitElement {
 
 		const uploadData = async (registeredName, path, file, preview, fee, feeAmount) => {
 			let postBody = path
-			let urlSuffix = ""
+			let urlSuffix = ''
 
 			if (file != null) {
+				const isPublic = this.isSelectedNodePublic()
+				const maxSize = isPublic ? MAX_PUBLIC_PUBLISH_BYTES : MAX_PUBLISH_BYTES
+
+				if (file.size > maxSize) {
+					const errorMessage = isPublic
+						? get('publishpage.maxSizePublic')
+						: get('publishpage.maxSize')
+					this.errorMessage = `${errorMessage}`
+					await showError(this.errorMessage)
+					throw new Error(this.errorMessage)
+				}
 
 				// If we're sending zipped data, make sure to use the /zip version of the POST /arbitrary/* API
-				if (this.uploadType === "zip") {
-					urlSuffix = "/zip"
+				if (this.uploadType === 'zip') {
+					urlSuffix = '/zip'
 				}
 				// If we're sending file data, use the /base64 version of the POST /arbitrary/* API
-				else if (this.uploadType === "file") {
-					urlSuffix = "/base64"
+				else if (this.uploadType === 'file') {
+					urlSuffix = '/base64'
 				}
 
 				// Base64 encode the file to work around compatibility issues between javascript and java byte arrays
@@ -591,17 +707,45 @@ class PublishData extends LitElement {
 				postBody = Buffer.from(fileBuffer).toString('base64')
 			}
 
-			// Optional metadata
-			let title = encodeURIComponent(this.shadowRoot.getElementById('title').value)
-			let description = encodeURIComponent(this.shadowRoot.getElementById('description').value)
-			let category = encodeURIComponent(this.shadowRoot.getElementById('category').value)
-			let tag1 = encodeURIComponent(this.shadowRoot.getElementById('tag1').value)
-			let tag2 = encodeURIComponent(this.shadowRoot.getElementById('tag2').value)
-			let tag3 = encodeURIComponent(this.shadowRoot.getElementById('tag3').value)
-			let tag4 = encodeURIComponent(this.shadowRoot.getElementById('tag4').value)
-			let tag5 = encodeURIComponent(this.shadowRoot.getElementById('tag5').value)
+			// Optional metadata (enforce byte/char limits before sending)
+			const titleField = this.shadowRoot.getElementById('title')
+			const descField = this.shadowRoot.getElementById('description')
+			const categoryField = this.shadowRoot.getElementById('category')
+			const tagFields = [
+				this.shadowRoot.getElementById('tag1'),
+				this.shadowRoot.getElementById('tag2'),
+				this.shadowRoot.getElementById('tag3'),
+				this.shadowRoot.getElementById('tag4'),
+				this.shadowRoot.getElementById('tag5')
+			]
+
+			const limitedTitle = this._limitUtf8(titleField ? titleField.value : this.titleValue, 80)
+			const limitedDesc = this._limitUtf8(descField ? descField.value : this.descriptionValue, 240)
+			this.titleValue = limitedTitle
+			this.descriptionValue = limitedDesc
+			if (titleField) titleField.value = limitedTitle
+			if (descField) descField.value = limitedDesc
+
+			const tagsLimited = tagFields.map((field, idx) => {
+				const current = field ? field.value : (this.tagValues[idx] || '')
+				const limited = (current || '').slice(0, 20)
+				if (field && field.value !== limited) {
+					field.value = limited
+				}
+				return limited
+			})
+			this.tagValues = tagsLimited
+
+			let title = encodeURIComponent(limitedTitle)
+			let description = encodeURIComponent(limitedDesc)
+			let category = encodeURIComponent(categoryField ? categoryField.value : '')
+			let tag1 = encodeURIComponent(tagsLimited[0])
+			let tag2 = encodeURIComponent(tagsLimited[1])
+			let tag3 = encodeURIComponent(tagsLimited[2])
+			let tag4 = encodeURIComponent(tagsLimited[3])
+			let tag5 = encodeURIComponent(tagsLimited[4])
 			let metadataQueryString = `title=${title}&description=${description}&category=${category}&tags=${tag1}&tags=${tag2}&tags=${tag3}&tags=${tag4}&tags=${tag5}`
-			let uploadDataUrl = ``
+			let uploadDataUrl = ''
 
 			if (preview) {
 				uploadDataUrl = `/arbitrary/${this.service}/${registeredName}${urlSuffix}?${metadataQueryString}&apiKey=${this.getApiKey()}&preview=${new Boolean(preview).toString()}`
@@ -632,7 +776,7 @@ class PublishData extends LitElement {
 			return await parentEpml.request('apiCall', {
 				type: 'api',
 				method: 'POST',
-				url: `/transactions/convert`,
+				url: '/transactions/convert',
 				body: `${transactionBytesBase58}`
 			})
 		}
@@ -641,7 +785,7 @@ class PublishData extends LitElement {
 			let convertedBytesBase58 = await convertBytesForSigning(transactionBytesBase58)
 
 			if (convertedBytesBase58.error) {
-				let err12string = get("publishpage.pchange20")
+				let err12string = get('publishpage.pchange20')
 				this.errorMessage = `${err12string}` + convertedBytesBase58.message
 				await showError(this.errorMessage)
 				throw new Error(this.errorMessage)
@@ -685,7 +829,7 @@ class PublishData extends LitElement {
 
 			let myResponse = { error: '' }
 			if (response === false) {
-				let err13string = get("publishpage.pchange24")
+				let err13string = get('publishpage.pchange24')
 				myResponse.error = `${err13string}`
 			}
 			else {
@@ -698,41 +842,98 @@ class PublishData extends LitElement {
 	}
 
 	fetchResourceMetadata() {
-		let identifier = this.identifier != null ? this.identifier : "default"
+		let identifier = this.identifier != null ? this.identifier : 'default'
 
+		this.metadataLoading = true
 		parentEpml.request('apiCall', {
 			url: `/arbitrary/metadata/${this.service}/${this.name}/${identifier}?apiKey=${this.getApiKey()}`
 		}).then(res => {
 
 			setTimeout(() => {
 				this.metadata = res
-				if (this.metadata != null && this.metadata.category != null) {
-					this.shadowRoot.getElementById('category').value = this.metadata.category
-				}
-				else {
-					this.shadowRoot.getElementById('category').value = ''
-				}
+				const titleField = this.shadowRoot.getElementById('title')
+				const descField = this.shadowRoot.getElementById('description')
+				const categoryField = this.shadowRoot.getElementById('category')
+				const tagFields = [
+					this.shadowRoot.getElementById('tag1'),
+					this.shadowRoot.getElementById('tag2'),
+					this.shadowRoot.getElementById('tag3'),
+					this.shadowRoot.getElementById('tag4'),
+					this.shadowRoot.getElementById('tag5')
+				]
+
+				if (titleField) titleField.value = (this.metadata && this.metadata.title) ? this.metadata.title : ''
+				if (descField) descField.value = (this.metadata && this.metadata.description) ? this.metadata.description : ''
+				if (categoryField) categoryField.value = (this.metadata && this.metadata.category) ? this.metadata.category : ''
+
+				const tags = (this.metadata && Array.isArray(this.metadata.tags)) ? this.metadata.tags : []
+				this.titleValue = this._limitUtf8((this.metadata && this.metadata.title) ? this.metadata.title : '', 80)
+				this.descriptionValue = this._limitUtf8((this.metadata && this.metadata.description) ? this.metadata.description : '', 240)
+				this.tagValues = [
+					tags[0] || '',
+					tags[1] || '',
+					tags[2] || '',
+					tags[3] || '',
+					tags[4] || ''
+				]
+				tagFields.forEach((field, idx) => {
+					if (field) field.value = tags[idx] || ''
+				})
+				this.metadataLoading = false
 			}, 1)
+		}).catch(() => {
+			this.metadataLoading = false
 		})
 	}
 
 	selectName(e) {
 		let name = this.shadowRoot.getElementById('registeredName')
 
-		this.selectedName = (name.value)
+		const availableNames = Array.isArray(this.names) ? this.names : []
+		const requested = name.value
+		const isOwned = availableNames.includes(requested)
+		this.selectedName = isOwned ? requested : (availableNames[0] || '')
 
 		// Update the current name if one has been selected
-		if (name.value.length > 0) {
-			this.name = (name.value)
+		if (this.selectedName.length > 0) {
+			this.name = this.selectedName
+		} else {
+			this._lastFetchedName = ''
 		}
 
-		this.fetchResourceMetadata()
+		this.maybeFetchMetadata()
+	}
+
+	maybeFetchMetadata() {
+		if (shouldFetchMetadata(this._lastFetchedName, this.selectedName)) {
+			this._lastFetchedName = this.selectedName
+			this.fetchResourceMetadata()
+		}
 	}
 
 	// Standard functions
 	getApiKey() {
 		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
 		return myNode.apiKey
+	}
+
+	getSelectedNode() {
+		try {
+			const state = window.parent && window.parent.reduxStore && typeof window.parent.reduxStore.getState === 'function'
+				? window.parent.reduxStore.getState()
+				: null
+			const selected = state && state.app && state.app.nodeConfig ? state.app.nodeConfig.node : null
+			if (state && state.app && state.app.nodeConfig && state.app.nodeConfig.knownNodes) {
+				return state.app.nodeConfig.knownNodes[selected] || {}
+			}
+		} catch (error) {
+			console.error(error)
+		}
+		return {}
+	}
+
+	isSelectedNodePublic() {
+		return isPublicNode(this.getSelectedNode())
 	}
 
 	isEmptyArray(arr) {

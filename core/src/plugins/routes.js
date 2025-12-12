@@ -45,13 +45,58 @@ const sendCoin = async (coin, req) => {
 	return response
 }
 
+const prioritizePrimary = (primaryName, names = []) => {
+	if (!primaryName) return names
+	const idx = names.findIndex(item => item && item.name === primaryName)
+	if (idx <= 0) return names
+	const primaryEntry = names[idx]
+	const remaining = names.slice(0, idx).concat(names.slice(idx + 1))
+	return [primaryEntry, ...remaining]
+}
+
 export const routes = {
 	registerUrl: async (req) => {
 		store.dispatch(doAddPluginUrl(req.data))
 	},
 
 	setAccountInfo: async (req) => {
-		store.dispatch(doUpdateAccountInfo(req.data))
+		const incoming = (req && req.data) || {}
+		const address = incoming.addressInfo && incoming.addressInfo.address
+		let primaryName = incoming.primaryName || ''
+		let allNames = Array.isArray(incoming.allNames) ? incoming.allNames : (Array.isArray(incoming.names) ? incoming.names : [])
+		const existingActive = store.getState().app.accountInfo.activeName || ''
+		let activeName = incoming.activeName || existingActive || ''
+
+		if (address) {
+			try {
+				const [primaryRes, namesRes] = await Promise.all([
+					api.request(`/names/primary/${address}`),
+					api.request(`/names/address/${address}?limit=0&reverse=false`)
+				])
+
+				if (primaryRes && primaryRes.name) primaryName = primaryRes.name
+				if (Array.isArray(namesRes)) allNames = namesRes
+			} catch (error) {
+				console.error('Failed to load account names', error)
+			}
+		}
+
+		if (!activeName || (Array.isArray(allNames) && allNames.length > 0 && !allNames.find(n => n && n.name === activeName))) {
+			activeName = primaryName || (allNames[0] && allNames[0].name) || ''
+		}
+
+		const nextAccountInfo = {
+			...incoming,
+			primaryName: primaryName || '',
+			allNames: allNames || [],
+			names: prioritizePrimary(
+				primaryName,
+				(Array.isArray(incoming.names) && incoming.names.length > 0 ? incoming.names : (allNames || []))
+			),
+			activeName
+		}
+
+		store.dispatch(doUpdateAccountInfo(nextAccountInfo))
 	},
 
 	getAccountInfo: async (req) => {

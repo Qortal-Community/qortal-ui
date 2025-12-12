@@ -1,6 +1,7 @@
 import { html, LitElement } from 'lit'
 import { Epml } from '../../../epml'
 import { chatGroupsManagerStyles } from './plugins-css'
+import { getMyNameFromStore } from '../../utils/functions'
 import './WrapperModal'
 import './TipUser'
 import './UserInfo'
@@ -72,7 +73,7 @@ class ChatGroupsManager extends LitElement {
 		this.successMessage = ''
 		this.groups = []
 		this.viewImage = false
-		this.myName = window.parent.reduxStore.getState().app.accountInfo.names[0].name
+		this.myName = getMyNameFromStore({ allowActiveName: false })
 		this.myAddress = window.parent.reduxStore.getState().app.selectedAddress.address
 		this.autoView = false
 		this.onlyMyImages = true
@@ -84,7 +85,7 @@ class ChatGroupsManager extends LitElement {
 		return html`
 			<div class="container">
 				<div class="close-row" style="margin-top: 15px">
-					<mwc-icon @click=${() => {this.getGroups();}} style="color: var(--black); cursor:pointer;">refresh</mwc-icon>
+					<mwc-icon @click=${() => {this.getGroups()}} style="color: var(--black); cursor:pointer;">refresh</mwc-icon>
 				</div>
 				<div class="checkbox-row">
 					<label for="authButton" id="authButtonLabel" style="color: var(--black);">${get('chatpage.cchange69')}</label>
@@ -107,7 +108,7 @@ class ChatGroupsManager extends LitElement {
 
 	async getGroups() {
 		try {
-			let endpoint = `/groups`
+			let endpoint = '/groups'
 
 			this.groups = await parentEpml.request('apiCall', {
 				type: 'api',

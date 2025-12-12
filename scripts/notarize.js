@@ -8,12 +8,17 @@ exports.default = async function notarizing(context) {
 		return
 	}
 
+	// Disable macOS signing
+	if (electronPlatformName === 'darwin') {
+		return
+	}
+
 	const appName = context.packager.appInfo.productFilename
 
 	return await notarize({
 		appBundleId: 'org.qortal.QortalUI',
 		appPath: `${appOutDir}/${appName}.app`,
-		tool: "notarytool",
+		tool: 'notarytool',
 		teamId: process.env.APPLETEAMID,
 		appleId: process.env.APPLEID,
 		appleIdPassword: process.env.APPLEIDPASS

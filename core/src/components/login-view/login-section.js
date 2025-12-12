@@ -3,11 +3,12 @@ import { connect } from 'pwa-helpers'
 import { store } from '../../store'
 import { checkApiKey } from '../../apiKeyUtils'
 import { doLogin, doSelectAddress } from '../../redux/app/app-actions'
-import { doRemoveWallet, doStoreWallet } from '../../redux/user/user-actions'
+import { doRemoveWallet, doSetWalletOrder, doStoreWallet } from '../../redux/user/user-actions'
 import { createWallet } from '../../../../crypto/api/createWallet'
 import { createAccountSectionStyles } from '../../styles/core-css'
 import ripple from '../../functional-components/loading-ripple'
 import snackbar from '../../functional-components/snackbar'
+import { isSelectedNodePublic } from '../../utils/node'
 import '../../functional-components/frag-file-input'
 import '@material/mwc-button'
 import '@material/mwc-checkbox'
@@ -50,6 +51,9 @@ class LoginSection extends connect(store)(LitElement) {
 			nodeConfig: { type: Object },
 			names: { type: Array },
 			namesAvatar: { type: String },
+			walletAvatars: { type: Object },
+			walletOrder: { type: Array },
+			showReorderControls: { type: Boolean },
 			theme: { type: String, reflect: true }
 		}
 	}
@@ -70,6 +74,9 @@ class LoginSection extends connect(store)(LitElement) {
 		this.saveInBrowser = false
 		this.names = []
 		this.namesAvatar = ''
+		this.walletAvatars = {}
+		this.walletOrder = []
+		this.showReorderControls = false
 		this.theme = localStorage.getItem('qortalTheme') ? localStorage.getItem('qortalTheme') : 'light'
 
 		this.loginOptions = [
@@ -140,6 +147,30 @@ class LoginSection extends connect(store)(LitElement) {
 					display: block;
 				}
 
+				.wallet .wallet-name-row {
+					display: flex;
+					align-items: center;
+					gap: 10px;
+				}
+
+				.wallet .wallet-avatar {
+					display: flex;
+					align-items: center;
+					justify-content: center;
+					min-width: 32px;
+				}
+
+				.wallet .wallet-avatar-img {
+					width: 32px;
+					height: 32px;
+					border-radius: 25%;
+				}
+
+				.wallet .wallet-avatar-icon {
+					color: var(--black);
+					--mdc-icon-size: 32px;
+				}
+
 				.wallet .wallet-details p {
 					white-space: nowrap;
 					overflow: hidden;
@@ -173,6 +204,48 @@ class LoginSection extends connect(store)(LitElement) {
 					top: 20px;
 					color: tomato;
 					--mdc-icon-size: 30px;
+				}
+
+				.wallets-header {
+					display: flex;
+					align-items: center;
+					justify-content: space-between;
+					margin: 0 2vh;
+					padding: 0 0 8px 0;
+					gap: 12px;
+				}
+
+				.wallets-header .wallets-header-text {
+					text-align: left;
+				}
+
+				.wallets-header .wallets-header-text h1 {
+					padding: 0;
+				}
+
+				.wallets-header-actions {
+					display: flex;
+					gap: 8px;
+					align-items: center;
+				}
+
+				.wallet-actions {
+					position: absolute;
+					right: 5px;
+					top: 50%;
+					transform: translateY(-50%);
+					display: flex;
+					flex-direction: column;
+					gap: 4px;
+					align-items: center;
+				}
+
+				.wallet-actions[hidden] {
+					display: none !important;
+				}
+
+				.wallet-actions mwc-icon-button {
+					--mdc-icon-size: 22px;
 				}
 
 				.login-option {
@@ -251,7 +324,7 @@ class LoginSection extends connect(store)(LitElement) {
 				<div id="pagesContainer">
 					<iron-pages style="padding: 0;" selected="${this.selectedPage}" attr-for-selected="page" id="loginPages">
 						<div page="loginOptions">
-							<h3 style="color: var(--black);">${translate("login.howlogin")}</h3>
+							<h3 style="color: var(--black);">${translate('login.howlogin')}</h3>
 							${this.loginOptions.map(({ page, linkText, icon }) => html`
 								<div class="login-option" @click=${() => { this.selectedPage = page }}>
 									<paper-ripple></paper-ripple>
@@ -261,47 +334,82 @@ class LoginSection extends connect(store)(LitElement) {
 							`)}
 						</div>
 						<div page="storedWallet" id="walletsPage">
-							<div style="text-align: center; padding-left:0;">
-								<h1 style="padding:0; color: var(--black);">${translate("login.youraccounts")}</h1>
-								<p style="margin:0; padding: 0 0 12px 0; color: var(--black);">${translate("login.clickto")}</p>
+							<div class="wallets-header">
+								<div class="wallets-header-text">
+									<h1 style="padding:0; color: var(--black);">${translate('login.youraccounts')}</h1>
+									<p style="margin:0; padding: 0 0 12px 0; color: var(--black);">${translate('login.clickto')}</p>
+								</div>
+								${this.getOrderedWalletAddresses().length > 1 ? html`
+									<div class="wallets-header-actions">
+										<mwc-button outlined @click=${() => this.toggleReorderControls()}>
+											<mwc-icon>${this.showReorderControls ? 'done' : 'swap_vert'}</mwc-icon>
+											${this.showReorderControls ? translate('login.done') : translate('login.editorder')}
+										</mwc-button>
+									</div>
+								` : ''}
 							</div>
 							<div id="wallets">
 								${(Object.entries(this.wallets || {}).length < 1) ? html`
-									<p style="color: var(--black); padding: 0 0 6px 0;">${translate("login.needcreate")}</p>
+									<p style="color: var(--black); padding: 0 0 6px 0;">${translate('login.needcreate')}</p>
 								` : ''}
-								${Object.entries(this.wallets || {}).map(wallet => html`
+								${this.getOrderedWalletAddresses().map((address, index, arr) => {
+		const wallet = (this.wallets || {})[address]
+		if (!wallet) { return '' }
+		const isFirst = index === 0
+		const isLast = index === arr.length - 1
+		return html`
 									<div class="wallet">
-										<div class="selectWallet" @click=${() => this.selectWallet(wallet[1])}>
+										<div class="selectWallet" @click=${() => this.selectWallet(wallet)}>
 											<paper-ripple></paper-ripple>
 											<div class='wallet-details'>
-												<p class='walletName'><span style="color: var(--black);">${translate("login.name")}</span>${wallet[1].name || "No saved name"}</p>
-												<p class="walletAddress"><span style="color: var(--black);">${translate("login.address")}</span>${wallet[1].address0}</p>
+												<div class="wallet-name-row">
+													<div class="wallet-avatar">
+														${this.getWalletAvatarTemplate(wallet.address0)}
+													</div>
+													<p class='walletName'><span style="color: var(--black);">${translate('login.name')}</span>${wallet.name || 'No saved name'}</p>
+												</div>
+												<p class="walletAddress"><span style="color: var(--black);">${translate('login.address')}</span>${wallet.address0}</p>
 											</div>
 										</div>
-										<mwc-icon-button class="removeWallet" @click="${(e) => this.toDeleteWallet(wallet[1].address0)}" icon="clear"></mwc-icon-button>
+										<div class="wallet-actions" ?hidden=${!this.showReorderControls}>
+											<mwc-icon-button
+												class="reorder-button"
+												icon="arrow_upward"
+												@click=${(e) => this.moveWallet(address, 'up', e)}
+												?disabled=${isFirst}
+											></mwc-icon-button>
+											<mwc-icon-button
+												class="reorder-button"
+												icon="arrow_downward"
+												@click=${(e) => this.moveWallet(address, 'down', e)}
+												?disabled=${isLast}
+											></mwc-icon-button>
+										</div>
+										<mwc-icon-button class="removeWallet" ?hidden=${this.showReorderControls} @click="${(e) => { e.stopPropagation(); this.toDeleteWallet(wallet.address0) }}" icon="clear"></mwc-icon-button>
 										<mwc-dialog id="deleteWalletDialog">
 											<div style="text-align: center;">
 												<h2>Qortal UI</h2>
 												<hr>
 											</div>
 											<br>
-											<p>${translate("login.areyousure")}</p>
+											<p>${translate('login.areyousure')}</p>
 											<mwc-button slot="primaryAction" @click="${(e) => this.removeWallet(this.myToDeleteWallet)}">
-												${translate("general.yes")}
+												${translate('general.yes')}
 											</mwc-button>
 											<mwc-button slot="secondaryAction" dialogAction="cancel" class="red">
-												${translate("general.no")}
+												${translate('general.no')}
 											</mwc-button>
 										</mwc-dialog>
 									</div>
-								`)}
+								`
+	})}
 							</div>
 						</div>
 						<div page="phrase" id="phrasePage">
 							<div style="padding:0;">
 								<div style="display:flex;">
 									<mwc-icon style="padding: 10px; padding-left: 0; padding-top: 42px; color: var(--black);">short_text</mwc-icon>
-									<vaadin-password-field style="width:100%;" label="${translate("login.seed")}" id="existingSeedPhraseInput" @keydown="${e => this.seedListener(e)}" autofocus></vaadin-password-field>
+									<vaadin-password-field style="width:100%;" label="${translate('login.seed')}" id="existingSeedPhraseInput" @keydown="${e => this.seedListener(e)}" autofocus></vaadin-password-field>
 								</div>
 							</div>
 						</div>
@@ -309,7 +417,7 @@ class LoginSection extends connect(store)(LitElement) {
 							<div>
 								<div style="display: flex;">
 									<mwc-icon style="padding: 10px; padding-left: 0; padding-top: 42px; color: var(--black);">clear_all</mwc-icon>
-									<vaadin-password-field style="width: 100%;" label="${translate("login.qora")}" id="v1SeedInput" @keydown="${e => this.seedListener(e)}" autofocus></vaadin-password-field>
+									<vaadin-password-field style="width: 100%;" label="${translate('login.qora')}" id="v1SeedInput" @keydown="${e => this.seedListener(e)}" autofocus></vaadin-password-field>
 								</div>
 							</div>
 						</div>
@@ -322,26 +430,26 @@ class LoginSection extends connect(store)(LitElement) {
 						</div>
 						<div page="backedUpSeed">
 							${!this.backedUpSeedLoading ? html`
-								<h3 style="color: var(--black);">${translate("login.upload")}</h3>
+								<h3 style="color: var(--black);">${translate('login.upload')}</h3>
 								<frag-file-input accept=".zip,.json" @file-read-success="${e => this.loadBackup(e.detail.result)}"></frag-file-input>
 							` : html`
 								<paper-spinner-lite active style="display: block; margin: 0 auto;"></paper-spinner-lite>
 							`}
 						</div>
 						<div page="unlockBackedUpSeed">
-							<h3 style="text-align: center; color: var(--black);">${translate("login.decrypt")}</h3>
+							<h3 style="text-align: center; color: var(--black);">${translate('login.decrypt')}</h3>
 						</div>
 					</iron-pages>
 					<iron-collapse style="" ?opened=${this.showName(this.selectedPage)} id="passwordCollapse">
 						<div style="display:flex;">
 							<mwc-icon style="padding: 10px; padding-left: 0; padding-top: 42px; color: var(--black);">perm_identity</mwc-icon>
-							<vaadin-text-field style="width:100%;" label="${translate("login.name")}" id="nameInput"></vaadin-text-field>
+							<vaadin-text-field style="width:100%;" label="${translate('login.name')}" id="nameInput"></vaadin-text-field>
 						</div>
 					</iron-collapse>
 					<iron-collapse style="" ?opened=${this.showPassword(this.selectedPage)} id="passwordCollapse">
 						<div style="display:flex;">
 							<mwc-icon style="padding: 10px; padding-left: 0; padding-top: 42px; color: var(--black);">password</mwc-icon>
-							<vaadin-password-field style="width:100%;" label="${translate("login.password")}" id="password" @keyup=${e => this.keyupEnter(e, e => this.emitNext(e))} autofocus></vaadin-password-field>
+							<vaadin-password-field style="width:100%;" label="${translate('login.password')}" id="password" @keyup=${e => this.keyupEnter(e, e => this.emitNext(e))} autofocus></vaadin-password-field>
 						</div>
 					</iron-collapse>
 					<div style="text-align: right; color: var(--mdc-theme-error)">
@@ -350,7 +458,7 @@ class LoginSection extends connect(store)(LitElement) {
 					${this.showPasswordCheckboxPages.includes(this.selectedPage) ? html`
 						<div style="text-align: right; vertical-align: top; line-height: 40px; margin:0;">
 							<mwc-formfield alignEnd>
-								<label for="storeCheckbox" class="checkboxLabel" @click=${() => this.shadowRoot.getElementById('storeCheckbox').click()}><span style="color: var(--black);">${translate("login.save")}</span></label>
+								<label for="storeCheckbox" class="checkboxLabel" @click=${() => this.shadowRoot.getElementById('storeCheckbox').click()}><span style="color: var(--black);">${translate('login.save')}</span></label>
 								<mwc-checkbox style="display: inline;" id="storeCheckbox" @click=${e => { this.saveInBrowser = !e.target.checked }} ?checked="${this.saveInBrowser}"></mwc-checkbox>
 							</mwc-formfield>
 						</div>
@@ -377,74 +485,171 @@ class LoginSection extends connect(store)(LitElement) {
 		})
 	}
 
+	updated(changedProperties) {
+		if (changedProperties.has('wallets')) {
+			this.preloadWalletAvatars()
+		}
+	}
+
 	renderBackText() {
-		return html`${translate("general.back")}`
+		return html`${translate('general.back')}`
 	}
 
 	renderNextText() {
-		return html`${translate("general.next")}`
+		return html`${translate('general.next')}`
 	}
 
 	renderLoginText() {
-		return html`${translate("login.login")}`
+		return html`${translate('login.login')}`
 	}
 
 	renderSeedText() {
-		return html`${translate("login.seed")}`
+		return html`${translate('login.seed')}`
 	}
 
 	renderSavedText() {
-		return html`${translate("login.saved")}`
+		return html`${translate('login.saved')}`
 	}
 
 	renderQoraText() {
-		return html`${translate("login.qora")}`
+		return html`${translate('login.qora')}`
 	}
 
 	renderBackupText() {
-		return html`${translate("login.backup")}`
+		return html`${translate('login.backup')}`
 	}
 
 	renderPrepareText() {
-		return html`${translate("login.prepare")}`
+		return html`${translate('login.prepare')}`
 	}
 
 	renderError1Text() {
-		return html`${translate("login.error1")}`
+		return html`${translate('login.error1')}`
 	}
 
 	renderError2Text() {
-		return html`${translate("login.error2")}`
+		return html`${translate('login.error2')}`
 	}
 
 	renderError3Text() {
-		return html`${translate("login.lp8")}`
+		return html`${translate('login.lp8')}`
 	}
 
-	renderLoginAvatar(renderAddress) {
-		const avatarNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const avatarUrl = avatarNode.protocol + '://' + avatarNode.domain + ':' + avatarNode.port
+	async renderLoginAvatar(renderAddress) {
+		if (isSelectedNodePublic(store.getState())) {
+			this.namesAvatar = html`<mwc-icon id='accountIcon' style="padding-bottom: 24px; color: var(--black);">account_circle</mwc-icon>`
+			return
+		}
+		const avatarUrl = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]?.baseUrl
 		const namesUrl = `${avatarUrl}/names/address/${renderAddress}?limit=0&reverse=true`
 
 		this.namesAvatar = ''
 
 		if (this.isEmptyArray(this.names)) {
-			fetch(namesUrl).then(response => {
-				return response.json()
-			}).then(data => {
-				this.names = data
-				if (this.isEmptyArray(this.names)) {
-					this.namesAvatar = html`<mwc-icon id='accountIcon' style="padding-bottom: 24px; color: var(--black);">account_circle</mwc-icon>`
-				} else {
-					const url = `${avatarUrl}/arbitrary/THUMBNAIL/${this.names[0].name}/qortal_avatar?async=true`
-					this.namesAvatar = html`
-						<img style="width: 48px; height: 48px; border-radius: 25%; padding-bottom: 16px;" src="${url}" onerror="this.src='/img/incognito.png';" />
-						<br>
-						<span style="font-size:16px; font-weight: 400; font-family: 'Roboto Mono', monospace; color: var(--black);">${this.names[0].name}</span>
-						<br>
-					`
+			try {
+				const fetchedNames = await fetch(namesUrl).then(response => response.json())
+				this.names = fetchedNames
+			} catch (error) {
+				this.names = []
+			}
+		}
+
+		const primaryUrl = `${avatarUrl}/names/primary/${renderAddress}`
+		const primaryRes = await fetch(primaryUrl).then(r => r.json()).catch(() => ({}))
+		const displayName = primaryRes?.name || (this.names[0]?.name || '')
+
+		if (!displayName) {
+			this.namesAvatar = html`<mwc-icon id='accountIcon' style="padding-bottom: 24px; color: var(--black);">account_circle</mwc-icon>`
+			return
+		}
+
+		const url = `${avatarUrl}/arbitrary/THUMBNAIL/${displayName}/qortal_avatar?async=true`
+		this.namesAvatar = html`
+			<img style="width: 48px; height: 48px; border-radius: 25%; padding-bottom: 16px;" src="${url}" onerror="this.src='/img/incognito.png';" />
+			<br>
+			<span style="font-size:16px; font-weight: 400; font-family: 'Roboto Mono', monospace; color: var(--black);">${displayName}</span>
+			<br>
+		`
+	}
+
+	preloadWalletAvatars() {
+		if (!this.wallets) { return }
+		Object.values(this.wallets).forEach((wallet) => {
+			if (!wallet?.address0) { return }
+			this.loadWalletAvatar(wallet.address0)
+		})
+	}
+
+	getOrderedWalletAddresses() {
+		const wallets = this.wallets || {}
+		const currentOrder = this.walletOrder || []
+		const filteredOrder = currentOrder.filter(address => wallets[address])
+		const missingAddresses = Object.keys(wallets).filter(address => !filteredOrder.includes(address))
+		return [...filteredOrder, ...missingAddresses]
+	}
+
+	getWalletAvatarTemplate(address) {
+		if (!address) {
+			return html`<mwc-icon class="wallet-avatar-icon">account_circle</mwc-icon>`
+		}
+
+		const cachedAvatar = this.walletAvatars[address]
+		if (cachedAvatar !== undefined && cachedAvatar !== null) {
+			return cachedAvatar
+		}
+
+		// Trigger load once; a null value prevents duplicate fetches.
+		if (cachedAvatar === undefined) {
+			this.walletAvatars = { ...this.walletAvatars, [address]: null }
+			this.loadWalletAvatar(address)
+		}
+
+		return html`<mwc-icon class="wallet-avatar-icon">account_circle</mwc-icon>`
+	}
+
+	async loadWalletAvatar(address) {
+		if (isSelectedNodePublic(store.getState())) {
+			this.walletAvatars = {
+				...this.walletAvatars,
+				[address]: html`<mwc-icon class="wallet-avatar-icon">account_circle</mwc-icon>`
+			}
+			return
+		}
+		try {
+			const avatarNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
+			if (!avatarNode) { throw new Error('No node available for avatar lookup') }
+			const avatarUrl = avatarNode?.baseUrl
+			const namesUrl = `${avatarUrl}/names/address/${address}?limit=0&reverse=true`
+
+			let fetchedNames = []
+			try {
+				fetchedNames = await fetch(namesUrl).then(response => response.json())
+			} catch (error) {
+				fetchedNames = []
+			}
+
+			const primaryUrl = `${avatarUrl}/names/primary/${address}`
+			const primaryRes = await fetch(primaryUrl).then(r => r.json()).catch(() => ({}))
+			const displayName = primaryRes?.name || (fetchedNames[0]?.name || '')
+
+			if (!displayName) {
+				this.walletAvatars = {
+					...this.walletAvatars,
+					[address]: html`<mwc-icon class="wallet-avatar-icon">account_circle</mwc-icon>`
 				}
-                	})
+				return
+			}
+
+			const url = `${avatarUrl}/arbitrary/THUMBNAIL/${displayName}/qortal_avatar?async=true`
+			this.walletAvatars = {
+				...this.walletAvatars,
+				[address]: html`<img class="wallet-avatar-img" src="${url}" onerror="this.src='/img/incognito.png';" />`
+			}
+		} catch (error) {
+			this.walletAvatars = {
+				...this.walletAvatars,
+				[address]: html`<mwc-icon class="wallet-avatar-icon">account_circle</mwc-icon>`
+			}
 		}
 	}
 
@@ -453,6 +658,30 @@ class LoginSection extends connect(store)(LitElement) {
 		this.selectedPage = 'unlockStored'
 		this.names = []
 		this.renderLoginAvatar(this.selectedWallet.address0)
+	}
+
+	toggleReorderControls() {
+		this.showReorderControls = !this.showReorderControls
+	}
+
+	moveWallet(address, direction, event) {
+		if (event && typeof event.stopPropagation === 'function') {
+			event.stopPropagation()
+		}
+		const orderedAddresses = this.getOrderedWalletAddresses()
+		const currentIndex = orderedAddresses.indexOf(address)
+		const delta = direction === 'up' ? -1 : 1
+		const nextIndex = currentIndex + delta
+
+		if (currentIndex === -1 || nextIndex < 0 || nextIndex >= orderedAddresses.length) {
+			return
+		}
+
+		const updatedOrder = [...orderedAddresses]
+		;[updatedOrder[currentIndex], updatedOrder[nextIndex]] = [updatedOrder[nextIndex], updatedOrder[currentIndex]]
+
+		this.walletOrder = updatedOrder
+		store.dispatch(doSetWalletOrder(updatedOrder))
 	}
 
 	toDeleteWallet(deleteAddress) {
@@ -475,8 +704,13 @@ class LoginSection extends connect(store)(LitElement) {
 	stateChanged(state) {
 		this.loggedIn = state.app.loggedIn
 		this.wallets = state.user.storedWallets
-		this.hasStoredWallets = this.wallets.length > 0
+		this.walletOrder = state.user.storedWalletOrder || Object.keys(this.wallets || {})
+		this.hasStoredWallets = Object.keys(this.wallets || {}).length > 0
+		if (this.getOrderedWalletAddresses().length <= 1 && this.showReorderControls) {
+			this.showReorderControls = false
+		}
 		this.nodeConfig = state.app.nodeConfig
+		this.preloadWalletAvatars()
 	}
 
 	seedListener(e) {
@@ -697,7 +931,10 @@ class LoginSection extends connect(store)(LitElement) {
 		this.wallet = {}
 		this.shadowRoot.querySelector('#nameInput').value = ''
 		this.shadowRoot.querySelector('#password').value = ''
-		this.hasStoredWallets = Object.keys(store.getState().user.storedWallets).length > 0
+		const storedWallets = store.getState().user.storedWallets
+		this.walletOrder = store.getState().user.storedWalletOrder || Object.keys(storedWallets || {})
+		this.hasStoredWallets = Object.keys(storedWallets).length > 0
+		this.showReorderControls = false
 		this.selectedPage = this.hasStoredWallets ? 'storedWallet' : 'loginOptions'
 		this.shadowRoot.querySelector('#deleteWalletDialog').close()
 	}

@@ -34,6 +34,7 @@ import '@material/mwc-icon'
 import '@material/mwc-fab'
 import '@polymer/iron-pages'
 import '@polymer/paper-icon-button/paper-icon-button.js'
+import { applyBackgroundPreference } from '../../utils/background-preference'
 
 // Multi language support
 import { get } from '../../../translate'
@@ -105,9 +106,11 @@ class LoginView extends connect(store)(LitElement) {
 
 				.login-page {
 					background: var(--background);
+					background-color: var(--plugback);
 					background-repeat: no-repeat;
 					background-attachment: fixed;
 					background-position: center;
+					background-size: cover;
 					height: var(--window-height);
 					width: 100vw;
 					max-width: 100vw;
@@ -300,7 +303,7 @@ class LoginView extends connect(store)(LitElement) {
 					<div class="login-card-center-container">
 						<div class="login-card" id="login-card">
 							<img class="qortal-logo" src="${this.config.coin.logo}">
-							<h5 ?hidden="${this.selectedPage != "welcome"}">UI: v${this.nodeConfig.version ? this.nodeConfig.version : ''}</h5>
+							<h5 ?hidden="${this.selectedPage != 'welcome'}">v${this.nodeConfig.version ? this.nodeConfig.version : ''}</h5>
 							${this.renderSelectedNodeOnStart()}
 							<iron-pages selected="${this.selectedPage}" attr-for-selected="page" id="loginContainerPages">
 								<welcome-page @next=${e => this.selectedPageElement.next(e)} page="welcome"></welcome-page>
@@ -338,6 +341,8 @@ class LoginView extends connect(store)(LitElement) {
 		stateAwait(state => {
 			return 'primary' in state.config.styles.theme.colors
 		}).catch(e => console.error(e))
+
+		applyBackgroundPreference()
 
 		const loginContainerPages = this.shadowRoot.querySelector('#loginContainerPages')
 		const loginCard = this.shadowRoot.querySelector('#login-card')
@@ -387,7 +392,7 @@ class LoginView extends connect(store)(LitElement) {
 		const catchSavedNodes = JSON.parse(localStorage.getItem('myQortalNodes'))
 		const selectedNodeOnStart = catchSavedNodes[selectedNodeIndexOnStart]
 		const selectedNameOnStart = `${selectedNodeOnStart.name}`
-		const selectedNodeUrlOnStart = `${selectedNodeOnStart.protocol + '://' + selectedNodeOnStart.domain + ':' + selectedNodeOnStart.port}`
+		const selectedNodeUrlOnStart = selectedNodeOnStart?.baseUrl
 
 		let connectString = get('settings.snack2')
 

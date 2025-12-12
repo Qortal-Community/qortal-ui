@@ -2,6 +2,8 @@ import { html, LitElement } from 'lit'
 import { connect } from 'pwa-helpers'
 import { store } from '../store'
 import { Epml } from '../epml'
+import { buildRequestUrl } from '../utils/node'
+import { isPublicNode } from '../constants/nodes'
 import { addTradeBotRoutes } from '../tradebot/addTradeBotRoutes'
 import { get, translate } from '../../translate'
 import { decryptData, encryptData } from '../lockScreen'
@@ -24,6 +26,7 @@ import './friends-view/core-sync-status'
 import './friends-view/friends-side-panel-parent'
 import './friends-view/profile'
 import './friends-view/save-settings-qdn'
+import './name-switcher'
 import './logout-view/logout-view'
 import './notification-view/notification-bell'
 import './notification-view/notification-bell-general'
@@ -146,7 +149,9 @@ class AppView extends connect(store)(LitElement) {
 			myLockScreenPass: { type: String },
 			myLockScreenSet: { type: String },
 			helperMessage: { type: String },
-			showSyncMessages: { type: Boolean }
+			nodeIndicator: { type: Object },
+			showSyncMessages: { type: Boolean },
+			menuLocked: { type: Boolean }
 		}
 	}
 
@@ -245,15 +250,34 @@ class AppView extends connect(store)(LitElement) {
 		this.myLockScreenPass = ''
 		this.myLockScreenSet = ''
 		this.helperMessage = ''
+		this.nodeIndicator = null
+		this.menuLocked = false
+		this._menuHovering = false
+		this._appDrawer = null
+		this._appSidebar = null
+		this._menuButton = null
+		this._drawerLayout = null
+		this._menuLockKey = 'qortal-menu-locked'
 		this.getTourElements = this.getTourElements.bind(this)
 		this.theme = localStorage.getItem('qortalTheme') ? localStorage.getItem('qortalTheme') : 'light'
 	}
 
 	render() {
 		return html`
-			<app-drawer-layout fullbleed force-narrow>
-				<app-drawer swipe-open slot="drawer" id="appdrawer">
-					<app-header-layout id="appsidebar">
+			<div class="menu-toggle-overlay">
+				<paper-icon-button
+					id="mb"
+					class="menu-toggle-button ${this.menuLocked ? 'locked' : ''}"
+					icon="menu"
+					@click=${this.handleMenuButtonClick}
+					@mouseenter=${this.handleMenuButtonMouseEnter}
+					@mouseleave=${this.handleMenuButtonMouseLeave}
+					aria-pressed=${this.menuLocked ? 'true' : 'false'}
+				></paper-icon-button>
+			</div>
+			<app-drawer-layout id="drawerLayout" fullbleed ?force-narrow=${!this.menuLocked}>
+				<app-drawer swipe-open slot="drawer" id="appdrawer" ?persistent=${this.menuLocked}>
+					<app-header-layout id="appsidebar" @mouseenter=${this.handleSidebarMouseEnter} @mouseleave=${this.handleSidebarMouseLeave}>
 						<div id="sideBar">
 							<wallet-profile></wallet-profile>
 							<div class="sideBarMenu">
@@ -270,7 +294,7 @@ class AppView extends connect(store)(LitElement) {
 				<app-header-layout style="height: var(--window-height);">
 					<app-header id='appHeader' slot="header" fixed>
 						<app-toolbar>
-							<paper-icon-button id="mb" class="menu-toggle-button" drawer-toggle icon="menu"></paper-icon-button>
+							<div class="menu-toggle-spacer" aria-hidden="true"></div>
 							<div main-title>
 								<span class="qora-title">
 								<img src="${this.config.coin.logo}" style="height:32px; padding-left:12px;">
@@ -278,6 +302,7 @@ class AppView extends connect(store)(LitElement) {
 							</div>
 							<div style="display:flex;align-items:center;gap:20px">
 								<beginner-checklist></beginner-checklist>
+								<name-switcher></name-switcher>
 								<profile-qdn></profile-qdn>
 								<friends-side-panel-parent></friends-side-panel-parent>
 								<notification-bell></notification-bell>
@@ -288,6 +313,7 @@ class AppView extends connect(store)(LitElement) {
 							<new-selector></new-selector>
 							<div>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</div>
 							<core-sync-status></core-sync-status>
+							${'' /* Node indicator pill removed per request */}
 							<div>&nbsp;&nbsp;&nbsp;</div>
 							<theme-toggle></theme-toggle>
 							<div>&nbsp;&nbsp;</div>
@@ -296,13 +322,13 @@ class AppView extends connect(store)(LitElement) {
 							<search-modal></search-modal>
 							<div>&nbsp;&nbsp;</div>
 							<div style="display: inline;">
-								<paper-icon-button icon="icons:settings" @click=${() => this.openSettings()} title="${translate("settings.settings")}"></paper-icon-button>
+								<paper-icon-button icon="icons:settings" @click=${() => this.openSettings()} title="${translate('settings.settings')}"></paper-icon-button>
 							</div>
 							<div>&nbsp;&nbsp;</div>
 							<check-for-update></check-for-update>
 							<div>&nbsp;</div>
 							<div style="display: inline;">
-								<paper-icon-button icon="icons:exit-to-app" @click=${() => this.openLogout()} title="${translate("logout.logout")}"></paper-icon-button>
+								<paper-icon-button icon="icons:exit-to-app" @click=${() => this.openLogout()} title="${translate('logout.logout')}"></paper-icon-button>
 							</div>
 							<div>&nbsp;&nbsp;</div>
 						</app-toolbar>
@@ -319,55 +345,55 @@ class AppView extends connect(store)(LitElement) {
 			<logout-view></logout-view>
 			<paper-dialog class="setpass-wrapper" id="setLockScreenPass" modal>
 				<div style="text-align: center;">
-					<h2 style="color: var(--black);">Qortal UI ${translate("login.lp1")}</h2>
+					<h2 style="color: var(--black);">Qortal UI ${translate('login.lp1')}</h2>
 					<hr>
 				</div>
 				<div style="text-align: center;">
-					<h3 style="color: var(--black);">${translate("login.lp2")}</h3>
-					<h4 style="color: var(--black);">${translate("login.lp3")}</h4>
+					<h3 style="color: var(--black);">${translate('login.lp2')}</h3>
+					<h4 style="color: var(--black);">${translate('login.lp3')}</h4>
 				</div>
 				<div style="display:flex;">
 					<mwc-icon style="padding: 10px; padding-left: 0; padding-top: 42px; color: var(--black);">password</mwc-icon>
-					<vaadin-password-field style="width: 100%;" label="${translate("login.password")}" id="lockPassword" autofocus></vaadin-password-field>
+					<vaadin-password-field style="width: 100%;" label="${translate('login.password')}" id="lockPassword" autofocus></vaadin-password-field>
 				</div>
 				<div style="display:flex;">
 					<mwc-icon style="padding: 10px; padding-left: 0; padding-top: 42px; color: var(--black);">password</mwc-icon>
-					<vaadin-password-field style="width: 100%;" label="${translate("login.confirmpass")}" id="lockPasswordConfirm"></vaadin-password-field>
+					<vaadin-password-field style="width: 100%;" label="${translate('login.confirmpass')}" id="lockPasswordConfirm"></vaadin-password-field>
 				</div>
 				<div style="display: flex; justify-content: space-between;">
-					<mwc-button class="red" @click="${() => this.closeSetScreenLockPass()}">${translate("login.lp4")}</mwc-button>
-					<mwc-button @click="${() => this.checkPass()}">${translate("login.lp5")}</mwc-button>
+					<mwc-button class="red" @click="${() => this.closeSetScreenLockPass()}">${translate('login.lp4')}</mwc-button>
+					<mwc-button @click="${() => this.checkPass()}">${translate('login.lp5')}</mwc-button>
 				</div>
 			</paper-dialog>
 			<paper-dialog class="setpass-wrapper" id="extraConfirmPass" modal>
 				<div style="text-align: center;">
-					<h2 style="color: var(--black);">Qortal UI ${translate("login.lp1")}</h2>
+					<h2 style="color: var(--black);">Qortal UI ${translate('login.lp1')}</h2>
 					<hr>
 				</div>
 				<div style="text-align: center;">
-					<h3 style="color: var(--black);">${translate("login.lessthen8")}</h3>
+					<h3 style="color: var(--black);">${translate('login.lessthen8')}</h3>
 				</div>
 				<div style="display: flex; justify-content: space-between;">
-					<mwc-button class="red" @click="${() => this.closExtraConfirmPass()}">${translate("login.lp4")}</mwc-button>
-					<mwc-button @click="${() => this.setNewScreenPass()}">${translate("login.lp5")}</mwc-button>
+					<mwc-button class="red" @click="${() => this.closExtraConfirmPass()}">${translate('login.lp4')}</mwc-button>
+					<mwc-button @click="${() => this.setNewScreenPass()}">${translate('login.lp5')}</mwc-button>
 				</div>
 			</paper-dialog>
 			<paper-dialog class="lock-wrapper" id="lockScreenActive" modal>
 				<div class="text-wrapper">
 					<span class="lock-title-white">UI </span><br/>
-					<span class="lock-title-white">${translate("login.lp9")} </span>
-					<span class="lock-title-red">${translate("login.lp10")}</span>
+					<span class="lock-title-white">${translate('login.lp9')} </span>
+					<span class="lock-title-red">${translate('login.lp10')}</span>
 				</div>
 				<div style="display:flex; margin-top: 5px;">
 					<mwc-icon style="padding: 10px; padding-left: 0; padding-top: 42px; color: var(--black);">password</mwc-icon>
-					<vaadin-password-field style="width: 45%;" label="${translate("login.password")}" id="unlockPassword" @keydown="${this.passKeyListener}" autofocus>
+					<vaadin-password-field style="width: 45%;" label="${translate('login.password')}" id="unlockPassword" @keydown="${this.passKeyListener}" autofocus>
 					<div slot="helper">
 						${this.helperMessage}
 					</div>
 					</vaadin-password-field>
 				</div>
 				<div style="display: flex; margin-top: 35px;">
-					<mwc-button dense unelevated label="${translate("login.lp7")}" icon="lock_open" @click="${() => this.closeLockScreenActive()}"></mwc-button>
+					<mwc-button dense unelevated label="${translate('login.lp7')}" icon="lock_open" @click="${() => this.closeLockScreenActive()}"></mwc-button>
 				</div>
 			</paper-dialog>
 			<coin-balances-controller></coin-balances-controller>
@@ -414,21 +440,17 @@ class AppView extends connect(store)(LitElement) {
 			this.shadowRoot.getElementById('lockScreenActive').open()
 		}
 
-		var drawerTog = this.shadowRoot.getElementById('mb')
-		var drawerOut = this.shadowRoot.getElementById('appsidebar')
+		this._appDrawer = this.shadowRoot.getElementById('appdrawer')
+		this._appSidebar = this.shadowRoot.getElementById('appsidebar')
+		this._menuButton = this.shadowRoot.getElementById('mb')
+		this._drawerLayout = this.shadowRoot.getElementById('drawerLayout')
 
-		drawerTog.addEventListener('mouseover', function () {
-			drawerTog.click()
-		})
-
-		drawerOut.addEventListener('mouseleave', function () {
-			drawerTog.click()
-		})
+		this.restoreMenuLockState()
 
 		await this.getNodeType()
 
 		const myAppNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeAppUrl = myAppNode.protocol + '://' + myAppNode.domain + ':' + myAppNode.port
+		const nodeAppUrl = myAppNode.baseUrl
 		const appDelay = ms => new Promise(res => setTimeout(res, ms))
 
 		await appDelay(3000)
@@ -611,7 +633,7 @@ class AppView extends connect(store)(LitElement) {
 		}
 
 		const filterMyBotPriceTradesBTC = async () => {
-			const tradeBotBtcUrl = `${nodeAppUrl}/crosschain/tradebot?foreignBlockchain=BITCOIN&apiKey=${this.getApiKey()}`
+			const tradeBotBtcUrl = buildRequestUrl('/crosschain/tradebot?foreignBlockchain=BITCOIN', store.getState())
 
 			this.tradeBotBtcAt = await fetch(tradeBotBtcUrl).then(response => {
 				return response.json()
@@ -812,7 +834,7 @@ class AppView extends connect(store)(LitElement) {
 		}
 
 		const filterMyBotPriceTradesLTC = async () => {
-			const tradeBotLtcUrl = `${nodeAppUrl}/crosschain/tradebot?foreignBlockchain=LITECOIN&apiKey=${this.getApiKey()}`
+			const tradeBotLtcUrl = buildRequestUrl('/crosschain/tradebot?foreignBlockchain=LITECOIN', store.getState())
 
 			this.tradeBotLtcAt = await fetch(tradeBotLtcUrl).then(response => {
 				return response.json()
@@ -1002,7 +1024,7 @@ class AppView extends connect(store)(LitElement) {
 		}
 
 		const filterMyBotPriceTradesDOGE = async () => {
-			const tradeBotDogeUrl = `${nodeAppUrl}/crosschain/tradebot?foreignBlockchain=DOGECOIN&apiKey=${this.getApiKey()}`
+			const tradeBotDogeUrl = buildRequestUrl('/crosschain/tradebot?foreignBlockchain=DOGECOIN', store.getState())
 
 			this.tradeBotDogeAt = await fetch(tradeBotDogeUrl).then(response => {
 				return response.json()
@@ -1192,7 +1214,7 @@ class AppView extends connect(store)(LitElement) {
 		}
 
 		const filterMyBotPriceTradesDGB = async () => {
-			const tradeBotDgbUrl = `${nodeAppUrl}/crosschain/tradebot?foreignBlockchain=DIGIBYTE&apiKey=${this.getApiKey()}`
+			const tradeBotDgbUrl = buildRequestUrl('/crosschain/tradebot?foreignBlockchain=DIGIBYTE', store.getState())
 
 			this.tradeBotDgbAt = await fetch(tradeBotDgbUrl).then(response => {
 				return response.json()
@@ -1382,7 +1404,7 @@ class AppView extends connect(store)(LitElement) {
 		}
 
 		const filterMyBotPriceTradesRVN = async () => {
-			const tradeBotRvnUrl = `${nodeAppUrl}/crosschain/tradebot?foreignBlockchain=RAVENCOIN&apiKey=${this.getApiKey()}`
+			const tradeBotRvnUrl = buildRequestUrl('/crosschain/tradebot?foreignBlockchain=RAVENCOIN', store.getState())
 
 			this.tradeBotRvnAt = await fetch(tradeBotRvnUrl).then(response => {
 				return response.json()
@@ -1571,7 +1593,7 @@ class AppView extends connect(store)(LitElement) {
 		}
 
 		const filterMyBotPriceTradesARRR = async () => {
-			const tradeBotArrrUrl = `${nodeAppUrl}/crosschain/tradebot?foreignBlockchain=PIRATECHAIN&apiKey=${this.getApiKey()}`
+			const tradeBotArrrUrl = buildRequestUrl('/crosschain/tradebot?foreignBlockchain=PIRATECHAIN', store.getState())
 
 			this.tradeBotArrrAt = await fetch(tradeBotArrrUrl).then(response => {
 				return response.json()
@@ -1699,6 +1721,159 @@ class AppView extends connect(store)(LitElement) {
 		}, 60000)
 	}
 
+	ensureMenuElements() {
+		if (!this._appDrawer) {
+			this._appDrawer = this.shadowRoot.getElementById('appdrawer')
+		}
+
+		if (!this._appSidebar) {
+			this._appSidebar = this.shadowRoot.getElementById('appsidebar')
+		}
+
+		if (!this._menuButton) {
+			this._menuButton = this.shadowRoot.getElementById('mb')
+		}
+
+		if (!this._drawerLayout) {
+			this._drawerLayout = this.shadowRoot.getElementById('drawerLayout')
+		}
+	}
+
+	openSidebar() {
+		this.ensureMenuElements()
+
+		if (this._appDrawer) {
+			this._appDrawer.opened = true
+		}
+
+		if (this._appDrawer && this.menuLocked) {
+			this._appDrawer.persistent = true
+		}
+
+		if (this._drawerLayout && this.menuLocked) {
+			this._drawerLayout.forceNarrow = false
+		}
+	}
+
+	closeSidebar() {
+		this.ensureMenuElements()
+
+		if (this._appDrawer) {
+			this._appDrawer.opened = false
+			this._appDrawer.persistent = false
+		}
+
+		if (this._drawerLayout) {
+			this._drawerLayout.forceNarrow = true
+		}
+	}
+
+	handleMenuButtonMouseEnter() {
+		this._menuHovering = true
+		this.openSidebar()
+	}
+
+	handleMenuButtonMouseLeave(event) {
+		if (this.isMovingIntoMenuArea(event)) {
+			return
+		}
+
+		this._menuHovering = false
+
+		if (!this.menuLocked) {
+			this.closeSidebar()
+		}
+	}
+
+	handleMenuButtonClick() {
+		this.menuLocked = !this.menuLocked
+		this.saveMenuLockState()
+
+		if (this.menuLocked) {
+			this.openSidebar()
+		} else if (!this._menuHovering) {
+			this.closeSidebar()
+		}
+	}
+
+	handleSidebarMouseEnter() {
+		this._menuHovering = true
+	}
+
+	handleSidebarMouseLeave(event) {
+		if (this.isMovingToMenuButton(event)) {
+			return
+		}
+
+		this._menuHovering = false
+
+		if (!this.menuLocked) {
+			this.closeSidebar()
+		}
+	}
+
+	isMovingIntoMenuArea(event) {
+		const related = event?.relatedTarget
+
+		if (!related) {
+			return false
+		}
+
+		this.ensureMenuElements()
+
+		return this._appSidebar?.contains(related)
+	}
+
+	isMovingToMenuButton(event) {
+		const related = event?.relatedTarget
+
+		if (!related) {
+			return false
+		}
+
+		this.ensureMenuElements()
+
+		return this._menuButton?.contains(related)
+	}
+
+	updated(changedProperties) {
+		super.updated(changedProperties)
+
+		if (changedProperties.has('menuLocked')) {
+			this.ensureMenuElements()
+
+			if (this._appDrawer) {
+				this._appDrawer.persistent = this.menuLocked
+			}
+
+			if (this._drawerLayout) {
+				this._drawerLayout.forceNarrow = !this.menuLocked
+			}
+
+			if (this.menuLocked) {
+				this.openSidebar()
+			} else if (!this._menuHovering) {
+				this.closeSidebar()
+			}
+
+			this.saveMenuLockState()
+		}
+	}
+
+	restoreMenuLockState() {
+		const storedValue = localStorage.getItem(this._menuLockKey)
+
+		if (storedValue === null) {
+			return
+		}
+
+		this.menuLocked = storedValue === 'true'
+	}
+
+	saveMenuLockState() {
+		localStorage.setItem(this._menuLockKey, `${this.menuLocked}`)
+	}
+
 	getTourElements() {
 		let els = {}
 
@@ -1733,7 +1908,11 @@ class AppView extends connect(store)(LitElement) {
 
 	async getNodeType() {
 		const myAppNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeAppUrl = myAppNode.protocol + '://' + myAppNode.domain + ':' + myAppNode.port
+		if (isPublicNode(myAppNode)) {
+			this.nodeType = 'gateway'
+			return
+		}
+		const nodeAppUrl = myAppNode.baseUrl
 		const url = `${nodeAppUrl}/admin/info`
 
 		await fetch(url).then((response) => {
@@ -1835,19 +2014,19 @@ class AppView extends connect(store)(LitElement) {
 		if (this.myLockScreenPass === false && this.myLockScreenSet === false) {
 			return html`
 				<div style="display: inline;">
-					<paper-icon-button icon="icons:lock-open" @click=${() => this.openSetScreenLockPass()} title="${translate("login.lp11")}"></paper-icon-button>
+					<paper-icon-button icon="icons:lock-open" @click=${() => this.openSetScreenLockPass()} title="${translate('login.lp11')}"></paper-icon-button>
 				</div>
 			`
 		} else if (this.myLockScreenSet === false) {
 			return html`
 				<div style="display: inline;">
-					<paper-icon-button icon="icons:lock-open" @click=${() => this.setLockQortal()} title="${translate("login.lp11")}"></paper-icon-button>
+					<paper-icon-button icon="icons:lock-open" @click=${() => this.setLockQortal()} title="${translate('login.lp11')}"></paper-icon-button>
 				</div>
 			`
 		} else if (this.myLockScreenSet === true) {
 			return html`
 				<div style="display: inline;">
-					<paper-icon-button icon="icons:lock" title="${translate("login.lp10")}"></paper-icon-button>
+					<paper-icon-button icon="icons:lock" title="${translate('login.lp10')}"></paper-icon-button>
 				</div>
 			`
 		}
@@ -1868,19 +2047,19 @@ class AppView extends connect(store)(LitElement) {
 		const rePassword = this.shadowRoot.getElementById('lockPasswordConfirm').value
 
 		if (password === '') {
-			let snackbar1string = get("login.pleaseenter")
+			let snackbar1string = get('login.pleaseenter')
 			parentEpml.request('showSnackBar', `${snackbar1string}`)
 			return
 		}
 
 		if (password != rePassword) {
-			let snackbar2string = get("login.notmatch")
+			let snackbar2string = get('login.notmatch')
 			parentEpml.request('showSnackBar', `${snackbar2string}`)
 			return
 		}
 
 		if (password.length < 8) {
-			let snackbar3string = get("login.lessthen8")
+			let snackbar3string = get('login.lessthen8')
 			parentEpml.request('showSnackBar', `${snackbar3string}`)
 			this.lowPass = ''
 			this.lowPass = password
@@ -1889,7 +2068,7 @@ class AppView extends connect(store)(LitElement) {
 
 		if (password.length >= 8) {
 			this.setNewScreenPass()
-			let snackbar4string = get("login.lp6")
+			let snackbar4string = get('login.lp6')
 			parentEpml.request('showSnackBar', `${snackbar4string}`)
 		}
 	}
@@ -1964,11 +2143,11 @@ class AppView extends connect(store)(LitElement) {
 	}
 
 	renderHelperPass() {
-		return html`<span style="color: #fff; font-size: 13px; font-weight: bold; float: left;">${translate("login.pleaseenter")}</span>`
+		return html`<span style="color: #fff; font-size: 13px; font-weight: bold; float: left;">${translate('login.pleaseenter')}</span>`
 	}
 
 	renderHelperErr() {
-		return html`<span style="color: var(--mdc-theme-error); font-size: 13px; font-weight: bold; float: right;">${translate("login.lp8")}</span>`
+		return html`<span style="color: var(--mdc-theme-error); font-size: 13px; font-weight: bold; float: right;">${translate('login.lp8')}</span>`
 	}
 
 	renderNodeManagement() {
@@ -1989,14 +2168,14 @@ class AppView extends connect(store)(LitElement) {
 		let qortAddress = store.getState().app.selectedAddress.address
 
 		await parentEpml.request('apiCall', {
-			url: `/addresses/balance/${qortAddress}?apiKey=${this.getApiKey()}`,
+			url: buildRequestUrl(`/addresses/balance/${qortAddress}`, store.getState()),
 		}).then((res) => {
 			this.qortWalletBalance = res
 		})
 	}
 
 	async updateBtcWalletBalance() {
-		let _url = `/crosschain/btc/walletbalance?apiKey=${this.getApiKey()}`
+		let _url = buildRequestUrl('/crosschain/btc/walletbalance', store.getState())
 		let _body = store.getState().app.selectedAddress.btcWallet.derivedMasterPublicKey
 
 		await parentEpml.request('apiCall', {
@@ -2013,7 +2192,7 @@ class AppView extends connect(store)(LitElement) {
 	}
 
 	async updateLtcWalletBalance() {
-		let _url = `/crosschain/ltc/walletbalance?apiKey=${this.getApiKey()}`
+		let _url = buildRequestUrl('/crosschain/ltc/walletbalance', store.getState())
 		let _body = store.getState().app.selectedAddress.ltcWallet.derivedMasterPublicKey
 
 		await parentEpml.request('apiCall', {
@@ -2030,7 +2209,7 @@ class AppView extends connect(store)(LitElement) {
 	}
 
 	async updateDogeWalletBalance() {
-		let _url = `/crosschain/doge/walletbalance?apiKey=${this.getApiKey()}`
+		let _url = buildRequestUrl('/crosschain/doge/walletbalance', store.getState())
 		let _body = store.getState().app.selectedAddress.dogeWallet.derivedMasterPublicKey
 
 		await parentEpml.request('apiCall', {
@@ -2047,7 +2226,7 @@ class AppView extends connect(store)(LitElement) {
 	}
 
 	async updateDgbWalletBalance() {
-		let _url = `/crosschain/dgb/walletbalance?apiKey=${this.getApiKey()}`
+		let _url = buildRequestUrl('/crosschain/dgb/walletbalance', store.getState())
 		let _body = store.getState().app.selectedAddress.dgbWallet.derivedMasterPublicKey
 
 		await parentEpml.request('apiCall', {
@@ -2064,7 +2243,7 @@ class AppView extends connect(store)(LitElement) {
 	}
 
 	async updateRvnWalletBalance() {
-		let _url = `/crosschain/rvn/walletbalance?apiKey=${this.getApiKey()}`
+		let _url = buildRequestUrl('/crosschain/rvn/walletbalance', store.getState())
 		let _body = store.getState().app.selectedAddress.rvnWallet.derivedMasterPublicKey
 
 		await parentEpml.request('apiCall', {
@@ -2081,7 +2260,7 @@ class AppView extends connect(store)(LitElement) {
 	}
 
 	async updateArrrWalletBalance() {
-		let _url = `/crosschain/arrr/walletbalance?apiKey=${this.getApiKey()}`
+		let _url = buildRequestUrl('/crosschain/arrr/walletbalance', store.getState())
 		let _body = store.getState().app.selectedAddress.arrrWallet.seed58
 
 		await parentEpml.request('apiCall', {
@@ -2524,6 +2703,7 @@ class AppView extends connect(store)(LitElement) {
 		this.urls = state.app.registeredUrls
 		this.addressInfo = state.app.accountInfo.addressInfo
 		this.showSyncMessages = state.app.showSyncIndicator
+		this.updateNodeIndicator(state)
 
 		if (sideurl === 'minting') {
 			this.shadowRoot.getElementById('qminter').setAttribute('selected', 'selected')
@@ -3081,6 +3261,34 @@ class AppView extends connect(store)(LitElement) {
 
 	round(number) {
 		return (Math.round(parseFloat(number) * 1e8) / 1e8).toFixed(8)
+	}
+
+	updateNodeIndicator(state) {
+		const nodeIndex = state?.app?.nodeConfig?.node
+		const node =
+			state?.app?.nodeConfig?.knownNodes &&
+			state.app.nodeConfig.knownNodes[nodeIndex]
+				? state.app.nodeConfig.knownNodes[nodeIndex]
+				: {}
+		const baseUrl =
+			node.baseUrl ||
+			`${node?.protocol || 'http'}://${node?.domain || ''}${
+				node?.port ? `:${node.port}` : ''
+			}`
+		const host = baseUrl.replace(/^https?:\/\//, '')
+		let type = translate('publicNode.customLabel')
+
+		if (isPublicNode(node)) {
+			type = translate('publicNode.label')
+		} else if (['127.0.0.1', 'localhost'].includes(node?.domain)) {
+			type = translate('publicNode.localLabel')
+		}
+
+		this.nodeIndicator = {
+			type,
+			label: isPublicNode(node) ? translate('publicNode.label') : `${type}`,
+			host
+		}
 	}
 }
 

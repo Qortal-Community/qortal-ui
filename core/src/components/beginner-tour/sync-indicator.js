@@ -2,11 +2,13 @@ import { html, LitElement } from 'lit'
 import { connect } from 'pwa-helpers'
 import { store } from '../../store'
 import { parentEpml } from '../show-plugin'
+import { buildRequestUrl, isSelectedNodePublic } from '../../utils/node'
+import { getPublicNodeBlockedMessage } from '../../utils/i18n'
 import { syncIndicator2Styles } from '../../styles/core-css'
 import '@material/mwc-icon'
 
 // Multi language support
-import {translate} from '../../../translate'
+import { get, translate } from '../../../translate'
 
 class SyncIndicator extends connect(store)(LitElement) {
 	static get properties() {
@@ -48,7 +50,7 @@ class SyncIndicator extends connect(store)(LitElement) {
 						</mwc-icon>
 					</span>
 					<p>
-						${translate("tour.tour17")}
+						${translate('tour.tour17')}
 					</p>
 				</div>
 			` : (this.blocksBehind > 1050 && this.isSynchronizing) ? html`
@@ -59,12 +61,12 @@ class SyncIndicator extends connect(store)(LitElement) {
 								<img src="/img/syncing.png" style="height: 24px; width: 24px;" />
 							</span>
 							<p>
-								${this.blocksBehind} ${translate("tour.tour20")}
+								${this.blocksBehind} ${translate('tour.tour20')}
 							</p>
 						</div>
 						<div class="row" style="justify-content: center">
 							<button class="bootstrap-button" @click="${() => {this.bootstrap()}}">
-								${translate("tour.tour18")}
+								${translate('tour.tour18')}
 							</button>
 						</div>
 					</div>
@@ -75,10 +77,10 @@ class SyncIndicator extends connect(store)(LitElement) {
 						<img src="/img/syncing.png" style="height: 24px; width: 24px;" />
 					</span>
 					<p>
-						${translate("tour.tour19")} ${this.blocksBehind ? this.blocksBehind : ""} ${this.blocksBehind ? translate("tour.tour21"): ""}
+						${translate('tour.tour19')} ${this.blocksBehind ? this.blocksBehind : ''} ${this.blocksBehind ? translate('tour.tour21'): ''}
 					</p>
 				</div>
-			` : "" }
+			` : '' }
 		`
 	}
 
@@ -96,9 +98,7 @@ class SyncIndicator extends connect(store)(LitElement) {
 	}
 
 	getNodeUrl() {
-		const syncInfoNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const syncInfoUrl = syncInfoNode.protocol + '://' + syncInfoNode.domain + ':' + syncInfoNode.port
-		this.nodeUrl = syncInfoUrl
+		this.nodeUrl = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]?.baseUrl || ''
 	}
 
 	async getDaySummary() {
@@ -148,8 +148,14 @@ class SyncIndicator extends connect(store)(LitElement) {
 	}
 
 	async bootstrap() {
+		if (isSelectedNodePublic(store.getState())) {
+			parentEpml.request('showSnackBar', getPublicNodeBlockedMessage())
+			return
+		}
 		try {
-			const endpoint = `${this.nodeUrl}/admin/bootstrap/?apiKey=${this.getApiKey()}`
+			const endpoint = buildRequestUrl('/admin/bootstrap', store.getState(), {
+				usePublicFallback: false
+			})
 			const res = await fetch(endpoint)
 			const data = await res.json()
 			if (data === true) {

@@ -1627,6 +1627,11 @@ export const chatStyles = css`
         flex-flow: row wrap;
         justify-content: left;
         gap: 8px;
+        transition: opacity 0.2s ease;
+    }
+
+    .message-reactions.updating {
+        opacity: 0.6;
     }
 
     .original-message {
@@ -1642,6 +1647,7 @@ export const chatStyles = css`
         padding: 8px 5px 8px 25px;
         margin-bottom: 10px;
         cursor: pointer;
+        --reply-accent: var(--mdc-theme-primary);
     }
 
     .original-message:before {
@@ -1651,11 +1657,16 @@ export const chatStyles = css`
         left: 10px;
         height: 85%;
         width: 2.6px;
-        background-color: var(--mdc-theme-primary);
+        background-color: var(--reply-accent, var(--mdc-theme-primary));
+        color: var(--reply-accent, var(--mdc-theme-primary));
     }
 
     .original-message-sender {
-        color: var(--mdc-theme-primary);
+        color: var(--reply-accent, var(--mdc-theme-primary));
+    }
+
+    .original-message .message-data-my-name {
+        color: var(--reply-accent, var(--qchat-my-name));
     }
 
     .replied-message {
@@ -3616,32 +3627,44 @@ export const chatWelcomePageStyles = css`
         display: block;
         overflow: hidden;
         font-size: 40px;
-        color: var(--black);
+        color: var(--mdc-theme-on-background, var(--black));
         font-weight: 400;
         text-align: center;
         white-space: pre-wrap;
         overflow-wrap: break-word;
         word-break: break-word;
         cursor: inherit;
-        margin-top: 2rem;
+        margin-top: 1rem;
     }
 
     .sub-main {
         position: relative;
         text-align: center;
+        display: flex;
+        justify-content: center;
+        padding: 0.5rem 0 1.5rem 0;
     }
 
     .center-box {
-        position: absolute;
-        top: 45%;
-        left: 50%;
-        transform: translate(-50%, 0%);
+        position: relative;
+        transform: none;
         text-align: center;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 16px;
     }
 
-    .img-icon {
-        font-size: 150px;
-        color: var(--black);
+    .user-box {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+
+    .name-line,
+    .address-line {
+        color: var(--mdc-theme-on-background, var(--black));
     }
 
     .start-chat {
@@ -3740,6 +3763,123 @@ export const chatWelcomePageStyles = css`
         height: 120px;
         resize: none;
         background: #eee;
+    }
+
+    .promotions-section {
+        margin-top: 2rem;
+        background: var(--white);
+        border-radius: 16px;
+        padding: 16px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+        display: flex;
+        flex-direction: column;
+    }
+
+    .promotions-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+
+    .promotions-title {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 600;
+        color: var(--black);
+    }
+
+    .promotions-subtitle {
+        margin: 4px 0 0 0;
+        font-size: 14px;
+        color: #6b7280;
+    }
+
+    .promotions-loading,
+    .promotions-empty {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 8px;
+        color: #6b7280;
+        font-size: 14px;
+        text-align: center;
+    }
+
+    .promotions-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 12px;
+        overflow: visible;
+        flex: 0 0 auto;
+        max-height: none;
+    }
+
+    .promotion-card {
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 12px;
+        background: var(--white);
+    }
+
+    .promotion-header {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .promotion-info {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .promotion-avatar {
+        width: 48px;
+        height: 48px;
+        border-radius: 8px;
+        object-fit: cover;
+        flex-shrink: 0;
+        background: #f3f4f6;
+    }
+
+    .promotion-group {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        color: var(--black);
+    }
+
+    .promotion-meta {
+        margin: 4px 0 0 0;
+        font-size: 13px;
+        color: #6b7280;
+    }
+
+    .promotion-actions {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+    }
+
+    .promotion-text {
+        margin: 10px 0 0 0;
+        font-size: 14px;
+        color: var(--black);
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+
+    .promotion-description {
+        margin: 6px 0 0 0;
+        font-size: 13px;
+        color: #6b7280;
+        white-space: pre-wrap;
+        word-break: break-word;
     }
 `
 
@@ -7194,26 +7334,30 @@ export const qchatStyles = css`
         background: var(--white);
     }
 
+    .chat-loading-inline {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 24px 12px;
+        color: var(--black);
+        font-size: 16px;
+        letter-spacing: 0.2px;
+    }
+
+    .chat-loading-text {
+        margin: 0;
+        font-weight: 500;
+    }
+
     .people-list {
         width: 20vw;
         float: left;
         height: 100vh;
-        overflow-y: hidden;
-        border-right: 2px #ddd solid;
-    }
-
-    .people-list .blockedusers {
-        z-index: 1;
-        position: absolute;
-        bottom: 0;
-        width: 20vw;
-        background: var(--white);
-        border-right: 3px #ddd solid;
         display: flex;
-        justify-content: space-between;
-        gap: 15px;
         flex-direction: column;
-        padding: 5px 30px 0 30px;
+        overflow: hidden;
+        border-right: 2px #ddd solid;
     }
 
     .groups-button-container {
@@ -7341,8 +7485,8 @@ export const qchatStyles = css`
     }
 
     .people-list ul {
-        padding: 0 0 60px 0;
-        height: 85vh;
+        padding: 0;
+        flex: 1;
         overflow-y: auto;
         overflow-x: hidden;
     }
@@ -7356,6 +7500,10 @@ export const qchatStyles = css`
         border-bottom-right-radius: 5px;
         color: #434651;
         box-sizing: border-box;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
     }
 
     .chat .new-message-bar {
@@ -7367,8 +7515,8 @@ export const qchatStyles = css`
         font-size: 14px;
         font-weight: 500;
         top: 0;
-        position: absolute;
-        left: 20vw;
+        position: sticky;
+        left: 0;
         right: 0;
         z-index: 5;
         background: var(--tradehead);
@@ -7392,14 +7540,10 @@ export const qchatStyles = css`
     }
 
     .chat .chat-history {
-        position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 100%;
-        left: 20vw;
-        border-bottom: 2px solid var(--white);
-        overflow-y: hidden;
-        height: 100vh;
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
         box-sizing: border-box;
     }
 
@@ -8526,6 +8670,7 @@ export const groupManagementStyles = css`
         padding: 8px 5px 8px 25px;
         margin-bottom: 10px;
         cursor: pointer;
+        --reply-accent: var(--mdc-theme-primary);
     }
 
     .original-message:before {
@@ -8535,15 +8680,19 @@ export const groupManagementStyles = css`
         left: 10px;
         height: 85%;
         width: 2.6px;
-        background-color: var(--mdc-theme-primary);
+        background-color: var(--reply-accent, var(--mdc-theme-primary));
     }
 
     .original-message-sender {
-        color: var(--mdc-theme-primary);
+        color: var(--reply-accent, var(--mdc-theme-primary));
     }
 
     .original-message-sender-wasme {
         color: var(--qchat-my-name);
+    }
+
+    .original-message .message-data-my-name {
+        color: var(--reply-accent, var(--qchat-my-name));
     }
 
     .replied-message {

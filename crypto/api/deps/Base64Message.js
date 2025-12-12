@@ -34,8 +34,17 @@ Base64Message.decode = function (string, keys, ref) {
 	const decoder = new TextDecoder()
 	const decodedString = decoder.decode(bytes)
 
-	if (decodedString.includes("messageText") || decodedString === "4001") {
-		if (decodedString === "4001") {
+	// Handle plaintext Hub-style reaction payloads before attempting decrypt
+	try {
+		const parsedPlain = JSON.parse(decodedString)
+		if (parsedPlain && parsedPlain.type === 'reaction') {
+			const reactedRef = parsedPlain.repliedTo || ref || ''
+			return JSON.stringify({ ...parsedPlain, repliedTo: reactedRef, isReaction: true })
+		}
+	} catch (error) { /* fall through to decrypt */ }
+
+	if (decodedString.includes('messageText') || decodedString === '4001') {
+		if (decodedString === '4001') {
 			const firstString = 'First group key created.'
 			const hubString = '{"messageText":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"' + firstString + '"}]}]},"images":[""],"repliedTo":"","version":3}'
 			return hubString
@@ -52,7 +61,7 @@ Base64Message.decode = function (string, keys, ref) {
 		const decryptToUnit8Array = base64ToUint8Array(res)
 		const responseData = uint8ArrayToObject(decryptToUnit8Array)
 
-		if (responseData.type === "edit") {
+		if (responseData.type === 'edit') {
 			editStr = true
 		}
 
@@ -64,13 +73,12 @@ Base64Message.decode = function (string, keys, ref) {
 			hubSpecialId = responseData.specialId
 		}
 
-		if (responseData.type === "notification") {
-			hubMessageStr = responseData.data.message
-		} else if (ref !== "noref" && responseData.type === "reaction") {
-			reactionStr = '"isReaction":true,'
-			repliedToStr = ref
-			hubMessageStr = responseData.content
-		} else if (responseData.message.includes('qortal://use-embed/')) {
+		if (responseData.type === 'notification') {
+			hubMessageStr = responseData.data && responseData.data.message ? responseData.data.message : ''
+		} else if (ref !== 'noref' && responseData.type === 'reaction') {
+			const reactedRef = responseData.repliedTo || ref
+			return JSON.stringify({ ...responseData, repliedTo: reactedRef, isReaction: true })
+		} else if (typeof responseData.message === 'string' && responseData.message.includes('qortal://use-embed/')) {
 			const useEmbed1 = extensionToPointer(responseData.message)
 			const useEmbed2 = /<newpointer>(.*?)<\/newpointer>/g.exec(useEmbed1)
 			const useEmbed3 = encodedToChar(useEmbed2[1])
@@ -78,7 +86,7 @@ Base64Message.decode = function (string, keys, ref) {
 			embedFileStr = embedToString(messageUseEmbed)
 			hubMessageStr = responseData.message.split(useEmbed2[1]).join('')
 		} else {
-			hubMessageStr = responseData.message
+			hubMessageStr = typeof responseData.message === 'string' ? responseData.message : ''
 		}
 
 		const hubMessageFinal = hubMessageStr.split('"').join('&quot;')

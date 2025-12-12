@@ -643,7 +643,7 @@ export const coreSyncStatusStyles = css`
 
     .tooltip .bottom {
         min-width: 200px;
-        max-width: 250px;
+        max-width: 400px;
         top: 35px;
         left: 50%;
         transform: translate(-50%, 0);
@@ -688,6 +688,10 @@ export const coreSyncStatusStyles = css`
         background-color: var(--white);
         border: 1px solid var(--black);
         box-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+    }
+
+    .nodeUrl {
+        white-space: nowrap;
     }
 `
 
@@ -2276,13 +2280,39 @@ export const walletProfileStyles = css`
         color: var(--black);
     }
 
-    #accountName {
+    .profile-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 8px;
+        padding-bottom: 0;
+    }
+
+    .menu-toggle-placeholder {
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+    }
+
+    .avatar-shell {
+        display: flex;
+        justify-content: flex-end;
+        margin-left: auto;
+        min-width: 72px;
+        max-width: 72px;
+    }
+
+    .profile-text {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+    }
+
+    .display-name {
         margin: 0;
         font-size: 18px;
         font-weight: 500;
-        width: 100%;
-        padding-bottom: 8px;
-        display: flex;
     }
 
     #blocksMinted {
@@ -2303,14 +2333,14 @@ export const walletProfileStyles = css`
 
     .round-fullinfo {
         position: relative;
-        width: 68px;
-        height: 68px;
+        width: 72px;
+        height: 72px;
         border-radius: 50%;
     }
 
     .full-info-logo {
-        width: 68px;
-        height: 68px;
+        width: 72px;
+        height: 72px;
         border-radius: 50%;
     }
 
@@ -2364,6 +2394,39 @@ export const appViewStyles = css`
         border-top: var(--border);
         height: 48px;
         padding: 3px;
+    }
+
+    .menu-toggle-overlay {
+        position: fixed;
+        top: 6px;
+        left: 6px;
+        z-index: 5;
+        width: 44px;
+        height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .menu-toggle-button {
+        background: var(--sidetopbar);
+        border-radius: 50%;
+        box-shadow: var(--shadow-2);
+        --paper-icon-button-ink-color: var(--mdc-theme-primary);
+        color: var(--black);
+        transition: box-shadow 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .menu-toggle-button.locked {
+        box-shadow: 0 0 0 2px var(--mdc-theme-primary);
+        background: var(--nav-color-hover);
+        color: var(--mdc-theme-primary);
+    }
+
+    .menu-toggle-spacer {
+        width: 44px;
+        min-width: 44px;
+        height: 100%;
     }
 
     paper-progress {
@@ -2834,6 +2897,14 @@ export const navBarStyles = css`
         align-items: center;
         justify-content: center;
         gap: 10px;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .app-list .app-icon.drag-over {
+        border-color: var(--mdc-theme-primary);
+        box-shadow: 0 0 0 2px var(--mdc-theme-primary);
     }
 
     .text {
@@ -2864,6 +2935,166 @@ export const navBarStyles = css`
         border-bottom-left-radius: 20px;
         border-bottom-right-radius: 10px;
         position: relative;
+    }
+
+    .app-icon-box.folder {
+        box-sizing: border-box;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 8px;
+        min-width: 80px;
+        min-height: 80px;
+        width: 80px;
+        height: 80px;
+        position: relative;
+    }
+
+    .folder-icon-stack {
+        position: relative;
+        width: 100%;
+        display: flex;
+        justify-content: center;
+        height: 100%;
+    }
+
+    .folder-preview {
+        box-sizing: border-box;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 2px;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        padding: 8px;
+        justify-content: center;
+        align-content: center;
+        place-items: center;
+        pointer-events: none;
+    }
+
+    .folder-preview.small-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .folder-preview.small-grid .folder-preview-avatar {
+        width: 26px;
+        height: 26px;
+    }
+
+    .folder-preview.small-grid app-avatar img {
+        width: 26px !important;
+        height: 26px !important;
+        border-radius: 6px !important;
+    }
+
+    .folder-preview.small-grid app-avatar .menuIcon {
+        --mdc-icon-size: 20px;
+    }
+
+    .folder-preview.small-grid .folder-preview-icon {
+        --mdc-icon-size: 20px;
+        padding: 2px;
+    }
+
+    .folder-preview-badge {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        padding: 2px 6px;
+        border-radius: 8px;
+        background: var(--app-icon);
+        color: var(--app-background-1);
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+        pointer-events: none;
+        box-shadow: 0 0 0 1px var(--app-background-1);
+    }
+
+    .folder-preview-avatar {
+        width: 18px;
+        height: 18px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .folder-preview app-avatar img {
+        width: 18px !important;
+        height: 18px !important;
+        border-radius: 4px !important;
+        object-fit: cover !important;
+    }
+
+    .folder-preview app-avatar .menuIcon {
+        --mdc-icon-size: 14px;
+    }
+
+    .folder-preview-icon {
+        --mdc-icon-size: 14px;
+        color: var(--app-background-1);
+        background: var(--app-icon);
+        border-radius: 4px;
+        padding: 1px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .folder-modal-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 10px;
+    }
+
+    .folder-modal-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 12px;
+        max-height: 70vh;
+        overflow-y: auto;
+        margin-bottom: 12px;
+    }
+
+    mwc-dialog#folderDialog {
+        --mdc-dialog-min-width: 560px;
+        --mdc-dialog-max-width: 900px;
+        --mdc-dialog-max-height: 80vh;
+        width: 80vw;
+    }
+
+    .folder-child {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        background: var(--sidetopbar);
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .folder-child-actions button {
+        cursor: pointer;
+        padding: 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--white);
+        color: var(--black);
+    }
+
+    .empty-folder {
+        text-align: center;
+        color: var(--sectxt);
+        grid-column: 1 / -1;
+        margin: 0;
     }
 
     .app-list .app-icon:hover .removeIcon {
@@ -3043,6 +3274,17 @@ export const appAvatarStyles = css`
         top: 50%;
         transform: translate(-50%, -50%);
         cursor: pointer;
+    }
+
+    :host([preview]) {
+        position: static;
+        left: auto;
+        top: auto;
+        transform: none;
+        cursor: default;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
     }
 
     .menuIcon {

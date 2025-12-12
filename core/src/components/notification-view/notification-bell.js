@@ -5,6 +5,8 @@ import { setNewTab } from '../../redux/app/app-actions'
 import { routes } from '../../plugins/routes'
 import { notificationBellStyles } from '../../styles/core-css'
 import config from '../../notifications/config'
+import { pickDisplayNameOrAddress } from '../../utils/name'
+import { buildRequestUrl } from '../../utils/node'
 import '../../../../plugins/plugins/core/components/TimeAgo'
 import '@material/mwc-icon'
 import '@polymer/paper-icon-button/paper-icon-button'
@@ -70,24 +72,24 @@ class NotificationBell extends connect(store)(LitElement) {
 							<div
 								class="notification-item"
 								@click=${() => {
-									const query = `?service=APP&name=Q-Mail`
-									store.dispatch(setNewTab({
-										url: `qdn/browser/index.html${query}`,
-										id: 'q-mail-notification',
-										myPlugObj: {
-											"url": "myapp",
-											"domain": "core",
-											"page": `qdn/browser/index.html${query}`,
-											"title": "Q-Mail",
-											"icon": "vaadin:mailbox",
-											"mwcicon": "mail_outline",
-											"menus": [],
-											"parent": false
-										}
-									}))
-									this.showNotifications = false
-									this.notifications = []
-								}}
+		const query = '?service=APP&name=Q-Mail'
+		store.dispatch(setNewTab({
+			url: `qdn/browser/index.html${query}`,
+			id: 'q-mail-notification',
+			myPlugObj: {
+				'url': 'myapp',
+				'domain': 'core',
+				'page': `qdn/browser/index.html${query}`,
+				'title': 'Q-Mail',
+				'icon': 'vaadin:mailbox',
+				'mwcicon': 'mail_outline',
+				'menus': [],
+				'parent': false
+			}
+		}))
+		this.showNotifications = false
+		this.notifications = []
+	}}
 							>
 								<div>
 									<p>Q-Mail</p>
@@ -115,15 +117,7 @@ class NotificationBell extends connect(store)(LitElement) {
 		})
 	}
 
-	getApiKey() {
-		const apiNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		return apiNode.apiKey
-	}
-
 	async getNotifications() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		const nodeUrl = myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-
 		let interval = null
 		let stop = false
 
@@ -134,7 +128,7 @@ class NotificationBell extends connect(store)(LitElement) {
 					20
 				)}_${recipientAddress.slice(-6)}_mail_`
 
-				const url = `${nodeUrl}/arbitrary/resources/search?service=MAIL_PRIVATE&query=${query}&limit=10&includemetadata=false&offset=0&reverse=true&excludeblocked=true`
+				const url = buildRequestUrl(`/arbitrary/resources/search?service=MAIL_PRIVATE&query=${query}&limit=10&includemetadata=false&offset=0&reverse=true&excludeblocked=true`, store.getState())
 
 				const response = await fetch(url, {
 					method: 'GET',
@@ -150,8 +144,8 @@ class NotificationBell extends connect(store)(LitElement) {
 				stop = true
 
 				try {
-					const address = window.parent.reduxStore.getState().app?.selectedAddress?.address;
-					const name = window.parent.reduxStore.getState().app?.accountInfo?.names[0]?.name
+					const address = window.parent.reduxStore.getState().app?.selectedAddress?.address
+					const name = pickDisplayNameOrAddress(window.parent.reduxStore.getState().app?.accountInfo)
 
 					if (!name || !address) return
 
@@ -160,7 +154,7 @@ class NotificationBell extends connect(store)(LitElement) {
 					let notificationsToShow = []
 
 					if (mailArray.length > 0) {
-						const lastVisited = localStorage.getItem("Q-Mail-last-visited")
+						const lastVisited = localStorage.getItem('Q-Mail-last-visited')
 
 						if (lastVisited) {
 							mailArray.forEach((mail) => {
@@ -174,7 +168,7 @@ class NotificationBell extends connect(store)(LitElement) {
 
 					if (!this.initialFetch && notificationsToShow.length > 0) {
 						const mail = notificationsToShow[0]
-						const urlPic = `${nodeUrl}/arbitrary/THUMBNAIL/${mail.name}/qortal_avatar?async=true}`
+						const urlPic = buildRequestUrl(`/arbitrary/THUMBNAIL/${mail.name}/qortal_avatar?async=true`, store.getState())
 
 						await routes.showNotification({
 							data: {
@@ -192,7 +186,7 @@ class NotificationBell extends connect(store)(LitElement) {
 					} else if (notificationsToShow.length > 0) {
 						if (notificationsToShow[0].created > (this.notifications[0]?.created || 0)) {
 							const mail = notificationsToShow[0]
-							const urlPic = `${nodeUrl}/arbitrary/THUMBNAIL/${mail.name}/qortal_avatar?async=true}`
+							const urlPic = buildRequestUrl(`/arbitrary/THUMBNAIL/${mail.name}/qortal_avatar?async=true`, store.getState())
 
 							await routes.showNotification({
 								data: {
@@ -240,20 +234,20 @@ class NotificationBell extends connect(store)(LitElement) {
 	}
 
 	_openTabQmail() {
-		const query = `?service=APP&name=Q-Mail`
+		const query = '?service=APP&name=Q-Mail'
 
 		store.dispatch(setNewTab({
 			url: `qdn/browser/index.html${query}`,
 			id: 'q-mail-notification',
 			myPlugObj: {
-				"url": "myapp",
-				"domain": "core",
-				"page": `qdn/browser/index.html${query}`,
-				"title": "Q-Mail",
-				"icon": "vaadin:mailbox",
-				"mwcicon": "mail_outline",
-				"menus": [],
-				"parent": false
+				'url': 'myapp',
+				'domain': 'core',
+				'page': `qdn/browser/index.html${query}`,
+				'title': 'Q-Mail',
+				'icon': 'vaadin:mailbox',
+				'mwcicon': 'mail_outline',
+				'menus': [],
+				'parent': false
 			}
 		}))
 	}

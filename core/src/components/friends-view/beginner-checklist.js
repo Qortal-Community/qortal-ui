@@ -12,6 +12,7 @@ import '@polymer/paper-icon-button/paper-icon-button.js'
 import '@polymer/iron-icons/iron-icons.js'
 import '@vaadin/item'
 import '@vaadin/list-box'
+import { buildRequestUrl } from '../../utils/node'
 
 class BeginnerChecklist extends connect(store)(LitElement) {
 	static get properties() {
@@ -35,8 +36,6 @@ class BeginnerChecklist extends connect(store)(LitElement) {
 		this.initialFetch = false
 		this.isSynced = false
 		this.hasName = null
-		this.nodeUrl = this.getNodeUrl()
-		this.myNode = this.getMyNode()
 		this.hasTourFinished = null
 		this._controlTourFinished = this._controlTourFinished.bind(this)
 		this.uid = new ShortUniqueId()
@@ -59,46 +58,46 @@ class BeginnerChecklist extends connect(store)(LitElement) {
 							<div class="task-list-item">
 								<p>Are you synced?</p>
 								${this.syncPercentage === 100 ?
-									html`
+		html`
 										<mwc-icon id="checklist-general-icon" style="color: green; user-select:none">
 											task_alt
 										</mwc-icon>
 									`
-									: html`
+		: html`
 										<mwc-icon id="checklist-general-icon" style="color: red; user-select:none">
 											radio_button_unchecked
 										</mwc-icon>
 									`
-								}
+}
 							</div>
 							<div
 								class="task-list-item"
 								style="cursor:pointer"
 								@click=${() => {
-									store.dispatch(
-										setNewTab({
-											url: `group-management`,
-											id: this.uid.rnd(),
-											myPlugObj: {
-												url: 'name-registration',
-												domain: 'core',
-												page: 'name-registration/index.html',
-												title: 'Name Registration',
-												icon: 'vaadin:user-check',
-												mwcicon: 'manage_accounts',
-												pluginNumber: 'plugin-qCmtXAQmtu',
-												menus: [],
-												parent: false
-											},
-											openExisting: true
-										})
-									);
-									this.handleBlur();
-								}}
+		store.dispatch(
+			setNewTab({
+				url: 'group-management',
+				id: this.uid.rnd(),
+				myPlugObj: {
+					url: 'name-registration',
+					domain: 'core',
+					page: 'name-registration/index.html',
+					title: 'Name Registration',
+					icon: 'vaadin:user-check',
+					mwcicon: 'manage_accounts',
+					pluginNumber: 'plugin-qCmtXAQmtu',
+					menus: [],
+					parent: false
+				},
+				openExisting: true
+			})
+		)
+		this.handleBlur()
+	}}
 							>
 								<p>Do you have a name registered?</p>
 								${this.hasName ?
-									html`
+		html`
 										<mwc-icon id="checklist-general-icon" style="color: green; user-select:none">
 											task_alt
 										</mwc-icon>
@@ -107,13 +106,13 @@ class BeginnerChecklist extends connect(store)(LitElement) {
 											radio_button_unchecked
 										</mwc-icon>
 									`
-								}
+}
 							</div>
 						</div>
 					</div>
 				</div>
 			`
-		: ''
+			: ''
 	}
 
 	firstUpdated() {
@@ -135,20 +134,11 @@ class BeginnerChecklist extends connect(store)(LitElement) {
 		super.disconnectedCallback()
 	}
 
-	getNodeUrl() {
-		const myNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		return myNode.protocol + '://' + myNode.domain + ':' + myNode.port
-	}
-
-	getMyNode() {
-		return store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-	}
-
 	async getName(recipient) {
 		try {
 			if (!recipient) return ''
 
-			const endpoint = `${this.nodeUrl}/names/address/${recipient}`
+			const endpoint = buildRequestUrl(`/names/address/${recipient}`, store.getState())
 			const res = await fetch(endpoint)
 			const getNames = await res.json()
 
@@ -196,11 +186,6 @@ class BeginnerChecklist extends connect(store)(LitElement) {
 	}
 
 	// Standard functions
-	getApiKey() {
-		const coreNode = store.getState().app.nodeConfig.knownNodes[store.getState().app.nodeConfig.node]
-		return coreNode.apiKey
-	}
-
 	isEmptyArray(arr) {
 		if (!arr) { return true }
 		return arr.length === 0

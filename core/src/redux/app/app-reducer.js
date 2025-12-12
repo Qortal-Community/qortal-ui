@@ -49,7 +49,7 @@ import {
 import { initWorkersReducer } from './reducers/init-workers'
 import { loginReducer } from './reducers/login-reducer'
 import { addNode, editNode, removeNode, setNode } from './reducers/manage-node'
-import localForage from "localforage"
+import localForage from 'localforage'
 
 const chatLastSeen = localForage.createInstance({
 	name: 'chat-last-seen'
@@ -79,6 +79,9 @@ const INITIAL_STATE = {
 	registeredUrls: [],
 	accountInfo: {
 		names: [],
+		allNames: [],
+		primaryName: '',
+		activeName: '',
 		addressInfo: {}
 	},
 	url: '',
@@ -173,7 +176,10 @@ export default (state = INITIAL_STATE, action) => {
 		case ACCOUNT_INFO:
 			return {
 				...state,
-				accountInfo: action.payload
+				accountInfo: {
+					...state.accountInfo,
+					...action.payload
+				}
 			}
 
 		case LOAD_NODE_CONFIG:
@@ -209,7 +215,13 @@ export default (state = INITIAL_STATE, action) => {
 		case SELECT_ADDRESS:
 			return {
 				...state,
-				selectedAddress: action.address
+				selectedAddress: action.address,
+				accountInfo: {
+					...INITIAL_STATE.accountInfo,
+					addressInfo: {
+						address: action?.address?.address || action?.address || ''
+					}
+				}
 			}
 
 		case NETWORK_CONNECTION_STATUS:
@@ -242,7 +254,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case ALLOW_QAPP_AUTO_AUTH: {
-			saveStateToLocalStorage("qAPPAutoAuth", true)
+			saveStateToLocalStorage('qAPPAutoAuth', true)
 			return {
 				...state,
 				qAPPAutoAuth: action.payload
@@ -250,7 +262,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case REMOVE_QAPP_AUTO_AUTH: {
-			saveStateToLocalStorage("qAPPAutoAuth", false)
+			saveStateToLocalStorage('qAPPAutoAuth', false)
 			return {
 				...state,
 				qAPPAutoAuth: action.payload
@@ -258,7 +270,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case ALLOW_QAPP_AUTO_BALANCE: {
-			saveStateToLocalStorage("qAPPAutoBalance", true)
+			saveStateToLocalStorage('qAPPAutoBalance', true)
 			return {
 				...state,
 				qAPPAutoBalance: action.payload
@@ -266,7 +278,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case REMOVE_QAPP_AUTO_BALANCE: {
-			saveStateToLocalStorage("qAPPAutoBalance", false)
+			saveStateToLocalStorage('qAPPAutoBalance', false)
 			return {
 				...state,
 				qAPPAutoBalance: action.payload
@@ -274,7 +286,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case ALLOW_QAPP_AUTO_TRANSACTIONS: {
-			saveStateToLocalStorage("qAPPAutoTransactions", true)
+			saveStateToLocalStorage('qAPPAutoTransactions', true)
 			return {
 				...state,
 				qAPPAutoTransactions: action.payload
@@ -282,7 +294,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case REMOVE_QAPP_AUTO_TRANSACTIONS: {
-			saveStateToLocalStorage("qAPPAutoTransactions", false)
+			saveStateToLocalStorage('qAPPAutoTransactions', false)
 			return {
 				...state,
 				qAPPAutoTransactions: action.payload
@@ -290,7 +302,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case ALLOW_QAPP_AUTO_LISTS: {
-			saveStateToLocalStorage("qAPPAutoLists", true)
+			saveStateToLocalStorage('qAPPAutoLists', true)
 			return {
 				...state,
 				qAPPAutoLists: action.payload
@@ -298,7 +310,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case REMOVE_QAPP_AUTO_LISTS: {
-			saveStateToLocalStorage("qAPPAutoLists", false)
+			saveStateToLocalStorage('qAPPAutoLists', false)
 			return {
 				...state,
 				qAPPAutoLists: action.payload
@@ -306,7 +318,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case ALLOW_QAPP_FRIENDS_LIST: {
-			saveStateToLocalStorage("qAPPFriendsList", true)
+			saveStateToLocalStorage('qAPPFriendsList', true)
 			return {
 				...state,
 				qAPPFriendsList: action.payload
@@ -314,7 +326,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case REMOVE_QAPP_FRIENDS_LIST: {
-			saveStateToLocalStorage("qAPPFriendsList", false)
+			saveStateToLocalStorage('qAPPFriendsList', false)
 			return {
 				...state,
 				qAPPFriendsList: action.payload
@@ -451,7 +463,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case ALLOW_SHOW_SYNC_INDICATOR: {
-			saveStateToLocalStorage("showSyncIndicator", true)
+			saveStateToLocalStorage('showSyncIndicator', true)
 
 			return {
 				...state,
@@ -460,7 +472,7 @@ export default (state = INITIAL_STATE, action) => {
 		}
 
 		case REMOVE_SHOW_SYNC_INDICATOR: {
-			saveStateToLocalStorage("showSyncIndicator", false)
+			saveStateToLocalStorage('showSyncIndicator', false)
 
 			return {
 				...state,

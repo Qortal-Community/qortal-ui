@@ -8,11 +8,15 @@ import { chatLimit, totalMsgCount } from './ChatPage'
 import { chatStyles } from './plugins-css'
 import isElectron from 'is-electron'
 import axios from 'axios'
+import TextStyle from '@tiptap/extension-text-style'
+import Color from '@tiptap/extension-color'
 import Highlight from '@tiptap/extension-highlight'
 import Mention from '@tiptap/extension-mention'
 import ShortUniqueId from 'short-unique-id'
 import StarterKit from '@tiptap/starter-kit'
 import Underline from '@tiptap/extension-underline'
+import { extractEmbedFromMessage } from './qdn-action-constants'
+import { processText } from './chat-link-utils'
 import './ChatModals'
 import './LevelFounder'
 import './NameMenu'
@@ -20,6 +24,9 @@ import './UserInfo'
 import './WrapperModal'
 import './ChatImage'
 import './ChatImageGif'
+import './ImageEmbed'
+import './VideoEmbed'
+import './AttachmentEmbed'
 import '@material/mwc-button'
 import '@material/mwc-dialog'
 import '@material/mwc-icon'
@@ -37,7 +44,7 @@ const parentEpml = new Epml({ type: 'WINDOW', source: window.parent })
 
 const uid = new ShortUniqueId()
 
-let toggledMessage = {}
+let toggledMessage = null
 
 const extractComponents = async (url) => {
 	if (!url.startsWith('qortal://')) {
@@ -91,117 +98,6 @@ const extractComponents = async (url) => {
 	return null
 }
 
-function processText(input) {
-	const linkRegex = /(qortal:\/\/\s+$|\S+.+)/gm
-	function processNode(node) {
-		if (node.nodeType === Node.TEXT_NODE) {
-			const parts = node.textContent.split(linkRegex)
-			if (parts.length > 0) {
-				const fragment = document.createDocumentFragment()
-				parts.forEach((part) => {
-					if (part.startsWith('qortal://')) {
-						const link = document.createElement('span')
-
-						// Store the URL in a data attribute
-						link.setAttribute('data-url', part)
-						link.textContent = part
-						link.style.color = 'var(--code-block-text-color)'
-						link.style.textDecoration = 'underline'
-						link.style.cursor = 'pointer'
-
-						link.addEventListener('click', async (e) => {
-							e.preventDefault()
-							try {
-								const res = await extractComponents(part)
-
-								if (!res) return
-
-								if (res.type && res.groupid && res.action === 'join') {
-									window.parent.reduxStore.dispatch(
-										window.parent.reduxAction.setNewTab({
-											url: `group-management`,
-											id: uid.rnd(),
-											myPlugObj: {
-												"url": "group-management",
-												"domain": "core",
-												"page": "group-management/index.html",
-												"title": "Group Management",
-												"icon": "vaadin:group",
-												"mwcicon": "group",
-												"pluginNumber": "plugin-fJZNpyLGTl",
-												"menus": [],
-												"parent": false
-											},
-											openExisting: true
-										})
-									)
-									window.parent.reduxStore.dispatch(
-										window.parent.reduxAction.setSideEffectAction({
-											type: 'openJoinGroupModal',
-											data: res.groupid
-										})
-									)
-									return
-								}
-								const { service, name, identifier, path } = res
-								let query = `?service=${service}`
-								if (name) {
-									query = query + `&name=${name}`
-								}
-								if (identifier) {
-									query = query + `&identifier=${identifier}`
-								}
-								if (path) {
-									query = query + `&path=${path}`
-								}
-								window.parent.reduxStore.dispatch(
-									window.parent.reduxAction.setNewTab({
-										url: `qdn/browser/index.html${query}`,
-										id: uid.rnd(),
-										myPlugObj: {
-											url: 'myapp',
-											domain: 'core',
-											page: `qdn/browser/index.html${query}`,
-											title: name,
-											icon:
-												service === 'WEBSITE'
-													? 'vaadin:desktop'
-													: 'vaadin:external-browser',
-											mwcicon:
-												service === 'WEBSITE'
-													? 'desktop_mac'
-													: 'open_in_browser',
-											menus: [],
-											parent: false
-										}
-									})
-								)
-							} catch (error) {
-								console.error({ error })
-							}
-						})
-
-						fragment.appendChild(link)
-					} else {
-						const textNode = document.createTextNode(part)
-						fragment.appendChild(textNode)
-					}
-				})
-
-				node.replaceWith(fragment)
-			}
-		} else {
-			for (const childNode of Array.from(node.childNodes)) {
-				processNode(childNode)
-			}
-		}
-	}
-	const wrapper = document.createElement('div')
-	wrapper.innerHTML = input
-	processNode(wrapper)
-	return wrapper
-}
-
 class ChatScroller extends LitElement {
 	static get properties() {
 		return {
@@ -242,7 +138,9 @@ class ChatScroller extends LitElement {
 			isLoadingAfter: { type: Boolean },
 			messageQueue: { type: Array },
 			loggedInUserName: { type: String },
-			loggedInUserAddress: { type: String }		}
+			loggedInUserAddress: { type: String },
+			reactionsMap: { type: Object }
+		}
 	}
 
 	static get styles() {
@@ -280,22 +178,28 @@ class ChatScroller extends LitElement {
 
 	render() {
 		let formattedMessages = this.messagesToRender
+		const inProgressMessages = this.messageQueue.filter((item) => this.chatId.includes(item._chatId))
+		const pendingReactionRefs = new Set(
+			this.messageQueue
+				.filter((item) => item._queueKey === 'chat-reaction' && item.chatReference)
+				.map((item) => item.chatReference)
+		)
 
 		return html`
 			${this.isLoadingBefore
-				? html`
+		? html`
 						<div class="spinnerContainer">
 							<paper-spinner-lite active></paper-spinner-lite>
 						</div>
 				`
-				: ''
-			}
+		: ''
+}
 			<ul id="viewElement" class="chat-list clearfix">
 				<div id="upObserver"></div>
 				${repeat(formattedMessages, (formattedMessage) => formattedMessage.reference, (formattedMessage) =>
-					html`
+		html`
 						${repeat(formattedMessage.messages, (message) => message.signature, (message, indexMessage) =>
-							html`
+		html`
 								<message-template
 									.emojiPicker=${this.emojiPicker}
 									.escapeHTML=${this.escapeHTML}
@@ -320,35 +224,37 @@ class ChatScroller extends LitElement {
 									.addSeenMessage=${(val) => this.addSeenMessage(val)}
 									.listSeenMessages=${this.listSeenMessages}
 									chatId=${this.chatId}
+									.reactionsMap=${this.reactionsMap}
+									?isUpdatingReaction=${pendingReactionRefs.has(message.chatReference || message.signature)}
 								>
 								</message-template>
 								${message.isDivider ?
-									html`
+		html`
 										<div class="unread-divider" id="unread-divider-id">
 											${translate('chatpage.cchange92')}
 										</div>
 									`
-									: null
-								}
+		: null
+}
 							`
-						)}
+	)}
 					`
-				)}
+	)}
 				<div style=${this.messageQueue.filter((item) => this.chatId.includes(item._chatId)).length > 0 ? 'height: 1px' : 'height: 1px'} id="bottomObserverForFetchingMessages"></div>
 				<div style=${'height: 1px;'} id="downObserver"></div>
 				${this.isLoadingAfter ?
-					html`
+		html`
 						<div class="spinnerContainer">
 							<paper-spinner-lite active></paper-spinner-lite>
 						</div>
 					`
-					: ''
-				}
+		: ''
+}
 				${!this.disableAddingNewMessages ?
-					repeat(
-						this.messageQueue.filter((item) => this.chatId.includes(item._chatId)),
-						(message) => message.messageText,
-						(message) => html`
+		repeat(
+			inProgressMessages,
+			(message) => message.signature || message.messageText,
+			(message) => html`
 							<message-template
 								.emojiPicker=${this.emojiPicker}
 								.escapeHTML=${this.escapeHTML}
@@ -376,9 +282,9 @@ class ChatScroller extends LitElement {
 							>
 							</message-template>
 						`
-					)
-					: ''
-				}
+		)
+		: ''
+}
 			</ul>
 		`
 	}
@@ -386,7 +292,7 @@ class ChatScroller extends LitElement {
 	async firstUpdated() {
 		this.changeTheme()
 
-		window.addEventListener('storage', () => {
+		this.handleStorage = () => {
 			const checkTheme = localStorage.getItem('qortalTheme')
 
 			if (checkTheme === 'dark') {
@@ -395,15 +301,50 @@ class ChatScroller extends LitElement {
 				this.theme = 'light'
 			}
 			document.querySelector('html').setAttribute('theme', this.theme)
-		})
+		}
 
-		this.emojiPicker.on('emoji', (selection) => {
-			this.sendMessage({
-				type: 'reaction',
-				editedMessageObj: toggledMessage,
-				reaction: selection.emoji
+		window.addEventListener('storage', this.handleStorage)
+
+			this.emojiPicker.on('emoji', (selection) => {
+				if (!toggledMessage) return
+
+				const chatRef = toggledMessage.chatReference || toggledMessage.signature
+				if (!chatRef) return
+
+				const mapForMessage = chatRef && this.reactionsMap ? this.reactionsMap[chatRef] : null
+				const mapList = mapForMessage && mapForMessage[selection.emoji]
+				let userHasReacted = Array.isArray(mapList)
+					? mapList.some((r) => r.sender === this.myAddress)
+					: false
+
+				if (!userHasReacted && Array.isArray(toggledMessage.reactions)) {
+					const match = toggledMessage.reactions.find((r) => r.type === selection.emoji)
+					if (match && Array.isArray(match.users)) {
+						userHasReacted = match.users.some((u) => u.address === this.myAddress)
+					}
+				}
+
+					if (typeof this.sendMessage === 'function') {
+						// Optimistic update via ChatPage helper when available
+						this.sendMessage({
+							type: 'reaction',
+							editedMessageObj: toggledMessage,
+							reaction: selection.emoji,
+							contentState: !userHasReacted,
+							optimistic: true,
+							messageQueue: this.messageQueue
+						})
+						return
+					}
+
+					this.sendMessage({
+						type: 'reaction',
+						editedMessageObj: toggledMessage,
+						reaction: selection.emoji,
+						contentState: !userHasReacted,
+						messageQueue: this.messageQueue
+				})
 			})
-		})
 
 		this.viewElement = this.shadowRoot.getElementById('viewElement')
 		this.upObserverElement = this.shadowRoot.getElementById('upObserver')
@@ -417,12 +358,6 @@ class ChatScroller extends LitElement {
 		this.upElementObserver()
 		this.downElementObserver()
 		this.bottomObserver()
-
-		this.clearConsole()
-
-		setInterval(() => {
-			this.clearConsole()
-		}, 60000)
 	}
 
 	addSeenMessage(val) {
@@ -469,24 +404,23 @@ class ChatScroller extends LitElement {
 	}
 
 	async newListMessages(newMessages, count) {
-		let data = []
-
 		const copy = [...newMessages]
+		const grouped = []
 
 		copy.forEach((newMessage) => {
-			const lastGroupedMessage = data[data.length - 1]
+			const lastGroupedMessage = grouped[grouped.length - 1]
 
 			if (this.shouldGroupWithLastMessage(newMessage, lastGroupedMessage)) {
 				lastGroupedMessage.messages.push(newMessage)
 			} else {
-				data.push({
+				grouped.push({
 					messages: [newMessage],
 					...newMessage
 				})
 			}
 		})
 
-		this.messagesToRender = data
+		this.messagesToRender = grouped
 
 		if (count > 0) {
 			this.disableAddingNewMessages = true
@@ -573,31 +507,6 @@ class ChatScroller extends LitElement {
 			}
 		}
 
-		// Ensure that the total number of individual messages doesn't exceed totalMsgCount
-		let totalMessagesCount = copy.reduce(
-			(acc, group) => acc + group.messages.length,
-			0
-		)
-
-		while (totalMessagesCount > totalMsgCount && copy.length) {
-			if (newMessages.length < chatLimit && type !== 'newComingInAuto' && type !== 'initial') {
-				this.disableAddingNewMessages = false
-			}
-
-			const firstGroup = copy[0]
-
-			if (firstGroup.messages.length <= totalMessagesCount - totalMsgCount) {
-				// If removing the whole first group achieves the goal, remove it
-				totalMessagesCount -= firstGroup.messages.length
-				copy.shift()
-			} else {
-				// Otherwise, trim individual messages from the first group
-				const messagesToRemove = totalMessagesCount - totalMsgCount
-				firstGroup.messages.splice(0, messagesToRemove)
-				totalMessagesCount = totalMsgCount
-			}
-		}
-
 		this.messagesToRender = copy
 		this.requestUpdate()
 
@@ -640,27 +549,6 @@ class ChatScroller extends LitElement {
 			this.messagesToRender.unshift(currentMessageGroup)
 		}
 
-		// Ensure that the total number of individual messages doesn't exceed totalMsgCount
-		let totalMessagesCount = this.messagesToRender.reduce(
-			(acc, group) => acc + group.messages.length,
-			0
-		)
-		while (totalMessagesCount > totalMsgCount && this.messagesToRender.length) {
-			this.disableAddingNewMessages = true
-			const lastGroup = this.messagesToRender[this.messagesToRender.length - 1]
-
-			if (lastGroup.messages.length <= totalMessagesCount - totalMsgCount) {
-				// If removing the whole last group achieves the goal, remove it
-				totalMessagesCount -= lastGroup.messages.length
-				this.messagesToRender.pop()
-			} else {
-				// Otherwise, trim individual messages from the last group
-				const messagesToRemove = totalMessagesCount - totalMsgCount
-				lastGroup.messages.splice(-messagesToRemove, messagesToRemove)
-				totalMessagesCount = totalMsgCount
-			}
-		}
-
 		this.clearLoaders()
 		this.requestUpdate()
 
@@ -679,9 +567,18 @@ class ChatScroller extends LitElement {
 		const newMessagesToRender = this.messagesToRender.map((group) => {
 			// For each message, return the updated message if it exists, otherwise return the original message
 			const updatedGroupMessages = group.messages.map((message) => {
-				return updatedMessages[message.signature]
-					? { ...message, ...updatedMessages[message.signature] }
-					: message
+				const update = updatedMessages[message.signature]
+				if (!update) return message
+
+				const { timestamp: updateTimestamp, ...restUpdate } = update
+				const originalTimestamp = message.timestamp
+
+				return {
+					...message,
+					...restUpdate,
+					// Preserve the original message timestamp; only fall back if it was missing.
+					timestamp: originalTimestamp || updateTimestamp || message.timestamp
+				}
 			})
 
 			// Return a new group object with updated messages
@@ -728,7 +625,13 @@ class ChatScroller extends LitElement {
 						group.messages[i].chatReference
 				)
 				if (update) {
-					Object.assign(group.messages[i], update)
+					const { timestamp: updateTimestamp, ...restUpdate } = update
+					const originalTimestamp = group.messages[i].timestamp
+					group.messages[i] = {
+						...group.messages[i],
+						...restUpdate,
+						timestamp: originalTimestamp || updateTimestamp || group.messages[i].timestamp
+					}
 				}
 			}
 		}
@@ -807,40 +710,16 @@ class ChatScroller extends LitElement {
 			return true
 		}
 
-		if (changedProperties.has('openUserInfo')) {
-			return true
-		}
-
-		if (changedProperties.has('userName')) {
-			return true
-		}
-
-		if (changedProperties.has('loggedInUserName')) {
-			return true
-		}
-
-		if (changedProperties.has('updateMessageHash')) {
-			return true
-		}
-
-		if (changedProperties.has('messagesToRender')) {
-			return true
-		}
-
-		if (changedProperties.has('isLoadingBefore')) {
-			return true
-		}
-
-		if (changedProperties.has('isLoadingAfter')) {
-			return true
-		}
-
-		if (changedProperties.has('messageQueue')) {
-			return true
-		}
-
-		// Only update element if prop1 changed.
-		return changedProperties.has('messages')
+		// Only update when render-relevant props change
+		return (
+			changedProperties.has('messagesToRender') ||
+			changedProperties.has('messageQueue') ||
+			changedProperties.has('isLoadingBefore') ||
+			changedProperties.has('isLoadingAfter') ||
+			changedProperties.has('updateMessageHash') ||
+			changedProperties.has('messages') ||
+			changedProperties.has('reactionsMap')
+		)
 	}
 
 	async getUpdateComplete() {
@@ -855,9 +734,11 @@ class ChatScroller extends LitElement {
 	}
 
 	clearConsole() {
-		if (!isElectron()) { /* empty */ } else {
+		if (isElectron() && window.parent && window.parent.electronAPI && typeof window.parent.electronAPI.clearCache === 'function') {
 			console.clear()
 			window.parent.electronAPI.clearCache()
+		} else {
+			console.clear()
 		}
 	}
 
@@ -920,11 +801,11 @@ class ChatScroller extends LitElement {
 			rootMargin: '0px',
 			threshold: 1
 		}
-		const observer = new IntersectionObserver(
+		this.upObserverInstance = new IntersectionObserver(
 			this._upObserverhandler,
 			options
 		)
-		observer.observe(this.upObserverElement)
+		this.upObserverInstance.observe(this.upObserverElement)
 	}
 
 	downElementObserver() {
@@ -934,14 +815,14 @@ class ChatScroller extends LitElement {
 		const elementToObserve = this.downObserverElement
 
 		// passing it a callback function
-		const observer = new IntersectionObserver(
+		this.downObserverInstance = new IntersectionObserver(
 			this._downObserverHandler,
 			options
 		)
 
 		// call `observe()` on that MutationObserver instance,
 		// passing it the element to observe, and the options object
-		observer.observe(elementToObserve)
+		this.downObserverInstance.observe(elementToObserve)
 	}
 
 	bottomObserver() {
@@ -951,14 +832,30 @@ class ChatScroller extends LitElement {
 		const elementToObserve = this.bottomObserverForFetchingMessages
 
 		// passing it a callback function
-		const observer = new IntersectionObserver(
+		this.bottomObserverInstance = new IntersectionObserver(
 			this.__bottomObserverForFetchingMessagesHandler,
 			options
 		)
 
 		// call `observe()` on that MutationObserver instance,
 		// passing it the element to observe, and the options object
-		observer.observe(elementToObserve)
+		this.bottomObserverInstance.observe(elementToObserve)
+	}
+
+	disconnectedCallback() {
+		if (this.handleStorage) {
+			window.removeEventListener('storage', this.handleStorage)
+		}
+		if (this.upObserverInstance) {
+			this.upObserverInstance.disconnect()
+		}
+		if (this.downObserverInstance) {
+			this.downObserverInstance.disconnect()
+		}
+		if (this.bottomObserverInstance) {
+			this.bottomObserverInstance.disconnect()
+		}
+		super.disconnectedCallback()
 	}
 
 	// Standard functions
@@ -1024,7 +921,9 @@ class MessageTemplate extends LitElement {
 			isBoth: { type: Boolean },
 			fontSize: { type: String },
 			messageFontSize: { type: String },
-			replyFontSize: { type: String }
+			replyFontSize: { type: String },
+			reactionsMap: { type: Object },
+			isUpdatingReaction: { type: Boolean }
 		}
 	}
 
@@ -1063,69 +962,350 @@ class MessageTemplate extends LitElement {
 		this.replyFontSize = ''
 	}
 
+	getNodeBaseUrl() {
+		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
+		return `${myNode.protocol}://${myNode.domain}:${myNode.port}`
+	}
+
+	async isGroupMember(groupId, address) {
+		try {
+			const res = await parentEpml.request('apiCall', {
+				type: 'api',
+				url: `/groups/member/${address}`
+			})
+			if (!Array.isArray(res)) return false
+			return res.some((g) => g && String(g.groupId) === String(groupId))
+		} catch (error) {
+			return false
+		}
+	}
+
+	async handleJoinGroup(groupId) {
+		try {
+			const selectedAddress = window.parent.reduxStore.getState().app.selectedAddress || {}
+			if (!selectedAddress || !selectedAddress.address) {
+				parentEpml.request('showSnackBar', translate('transactions.erroroccured') || 'Unable to join group')
+				return
+			}
+
+			const alreadyMember = await this.isGroupMember(groupId, selectedAddress.address)
+			if (alreadyMember) {
+				parentEpml.request('showSnackBar', translate('grouppage.gchange71') || 'Already joined')
+				return
+			}
+
+			let groupName = ''
+			try {
+				const groupInfo = await parentEpml.request('apiCall', {
+					type: 'api',
+					url: `/groups/${groupId}`
+				})
+				groupName = (groupInfo && groupInfo.groupName) || ''
+			} catch (error) { /* ignore missing group name */ }
+
+			const baseUrl = this.getNodeBaseUrl()
+			const feeRes = await fetch(`${baseUrl}/transactions/unitfee?txType=JOIN_GROUP`)
+			const feeJson = await feeRes.json()
+			const fee = (Number(feeJson) / 1e8).toFixed(8)
+
+			const lastRef = await parentEpml.request('apiCall', {
+				type: 'api',
+				url: `/addresses/lastreference/${selectedAddress.address}`
+			})
+
+			const txResponse = await parentEpml.request('transaction', {
+				type: 31,
+				nonce: selectedAddress.nonce,
+				params: {
+					fee,
+					registrantAddress: selectedAddress.address,
+					rGroupName: groupName,
+					rGroupId: groupId,
+					lastReference: lastRef,
+					groupdialog1: get('transactions.groupdialog1'),
+					groupdialog2: get('transactions.groupdialog2')
+				},
+				apiVersion: 2
+			})
+
+			const hasDataError = txResponse && txResponse.data && txResponse.data.error
+
+			if (txResponse.success === true && !hasDataError) {
+				parentEpml.request('showSnackBar', translate('transactions.transactioncreated') || 'Transaction created')
+			} else {
+				const message = (txResponse && txResponse.message) || (txResponse && txResponse.data && txResponse.data.message) || translate('transactions.erroroccured') || 'Unable to join group'
+				parentEpml.request('showSnackBar', message)
+			}
+		} catch (error) {
+			parentEpml.request('showSnackBar', (error && error.message) || (translate('transactions.erroroccured') || 'Unable to join group'))
+		}
+	}
+
 	render() {
 		const hidemsg = this.hideMessages
 
 		let message = ''
 		let messageVersion2 = ''
 		let messageVersion2WithLink = null
+		let messageVersion2Node = null
+		let embedData = null
+		let attachmentEmbed = null
 		let reactions = []
+		let reactionsFromMap = []
 		let repliedToData = null
 		let image = null
 		let gif = null
 		let attachment = null
 		let file = null
+		let videoEmbed = null
 		let isImageDeleted = false
 		let isGifDeleted = false
 		let isAttachmentDeleted = false
 		let isFileDeleted = false
-		let version = 0
-		let isForwarded = false
-		let isEdited = false
-		let isEncrypted = false
+			let version = 0
+			let isForwarded = false
+			let isEdited = false
+			let isEncrypted = false
+		let messageV2Display = ''
+		let messageV2Raw = ''
+	const hasMessageReactions = Array.isArray(this.messageObj.reactions)
+		let cachedReactions = []
+		let isReactionPayload = false
 
-		try {
-			const parsedMessageObj = JSON.parse(this.messageObj.decodedMessage)
+		// Rebuild cache when decodedMessage changes; keep lightweight live fields (repliedToData, reactions from messageObj) fresh.
+		const cacheKey = this.messageObj.decodedMessage
+		const cached = this.messageObj.__renderCache && this.messageObj.__renderCache.cacheKey === cacheKey
+			? this.messageObj.__renderCache
+			: null
 
-			if (parsedMessageObj.version > 1 && parsedMessageObj.messageText) {
-				messageVersion2 = generateHTML(parsedMessageObj.messageText, [StarterKit, Underline, Highlight, Mention])
-				messageVersion2WithLink = processText(messageVersion2)
+		if (cached) {
+			({
+				message,
+				messageVersion2,
+				messageVersion2WithLink,
+				messageVersion2Node,
+				embedData,
+				attachmentEmbed,
+				videoEmbed,
+				repliedToData,
+				image,
+				gif,
+				attachment,
+				file,
+				isImageDeleted,
+				isGifDeleted,
+				isAttachmentDeleted,
+				isFileDeleted,
+				version,
+				isForwarded,
+				isEdited,
+				isEncrypted,
+				messageV2Display,
+				messageV2Raw,
+				reactions: cachedReactions = []
+			} = cached)
+
+			// Always prefer live repliedToData/reactions from messageObj when present
+			repliedToData = this.messageObj.repliedToData || repliedToData
+			if (hasMessageReactions) {
+				reactions = this.messageObj.reactions
+			} else if (cachedReactions) {
+				reactions = cachedReactions
 			}
+		} else {
+			try {
+				const parsedMessageObj = typeof this.messageObj.decodedMessage === 'string'
+					? JSON.parse(this.messageObj.decodedMessage)
+					: this.messageObj.decodedMessage
 
-			if (parsedMessageObj.version > 1 && parsedMessageObj.message && !parsedMessageObj.messageText) {
-				messageVersion2 = parsedMessageObj.message
-				messageVersion2WithLink = processText(messageVersion2)
+				if (parsedMessageObj.version > 1) {
+					if (parsedMessageObj.messageText) {
+						if (typeof parsedMessageObj.messageText === 'object') {
+							try {
+								messageVersion2 = generateHTML(parsedMessageObj.messageText, [StarterKit, Underline, Highlight, Mention, TextStyle, Color.configure({ types: [TextStyle.name] })])
+							} catch (error) {
+								messageVersion2 = ''
+							}
+						} else if (typeof parsedMessageObj.messageText === 'string') {
+							messageVersion2 = parsedMessageObj.messageText
+						}
+					} else if (parsedMessageObj.message) {
+						messageVersion2 = parsedMessageObj.message
+					}
+
+					if (typeof messageVersion2 === 'string') {
+						const handleLinkClick = async (part) => {
+							try {
+								const res = await extractComponents(part)
+
+								if (!res) return
+
+								if (res.type && res.groupid && res.action === 'join') {
+									await this.handleJoinGroup(res.groupid)
+									return
+								}
+								const { service, name, identifier, path } = res
+								let query = `?service=${service}`
+								if (name) {
+									query = query + `&name=${name}`
+								}
+								if (identifier) {
+									query = query + `&identifier=${identifier}`
+								}
+								if (path) {
+									query = query + `&path=${path}`
+								}
+								window.parent.reduxStore.dispatch(
+									window.parent.reduxAction.setNewTab({
+										url: `qdn/browser/index.html${query}`,
+										id: uid.rnd(),
+										myPlugObj: {
+											url: 'myapp',
+											domain: 'core',
+											page: `qdn/browser/index.html${query}`,
+											title: name,
+											icon:
+												service === 'WEBSITE'
+													? 'vaadin:desktop'
+													: 'vaadin:external-browser',
+											mwcicon:
+												service === 'WEBSITE'
+													? 'desktop_mac'
+													: 'open_in_browser',
+											menus: [],
+											parent: false
+										}
+									})
+								)
+							} catch (error) {
+								console.error({ error })
+							}
+						}
+
+						try {
+							messageVersion2WithLink = processText(messageVersion2, handleLinkClick)
+						} catch (error) {
+							messageVersion2WithLink = messageVersion2
+						}
+						messageV2Raw = messageVersion2
+						if (typeof messageVersion2WithLink === 'string') {
+							messageV2Display = messageVersion2WithLink
+							messageVersion2Node = null
+						} else {
+							messageVersion2Node = messageVersion2WithLink
+							messageV2Display = ''
+						}
+					} else {
+						messageVersion2 = ''
+						messageVersion2WithLink = ''
+						messageVersion2Node = null
+						messageV2Raw = ''
+						messageV2Display = ''
+					}
+				}
+
+				try {
+					const embedSource = typeof messageVersion2WithLink === 'string' ? messageVersion2WithLink : (typeof messageVersion2 === 'string' ? messageVersion2 : '')
+					const { embedData: foundEmbed, cleanText } = extractEmbedFromMessage(embedSource)
+					if (foundEmbed) {
+						if (foundEmbed.type === 'IMAGE') {
+							embedData = foundEmbed
+						} else if (foundEmbed.type === 'VIDEO') {
+							videoEmbed = foundEmbed
+						} else if (foundEmbed.type === 'ATTACHMENT') {
+							attachmentEmbed = foundEmbed
+						}
+						messageVersion2WithLink = cleanText
+						messageVersion2 = cleanText
+						messageV2Display = cleanText
+						messageV2Raw = cleanText
+						messageVersion2Node = null
+					}
+				} catch (error) { /* no embed processing */ }
+
+				if (parsedMessageObj.messageText !== undefined) {
+					message = parsedMessageObj.messageText
+				} else {
+					message = parsedMessageObj.message
+				}
+				repliedToData = this.messageObj.repliedToData
+				isImageDeleted = parsedMessageObj.isImageDeleted
+				isGifDeleted = parsedMessageObj.isGifDeleted
+				isAttachmentDeleted = parsedMessageObj.isAttachmentDeleted
+				isFileDeleted = parsedMessageObj.isFileDeleted
+				if (!hasMessageReactions) {
+					reactions = parsedMessageObj.reactions || []
+				}
+				if (parsedMessageObj && parsedMessageObj.type === 'reaction') {
+					isReactionPayload = true
+				}
+				version = parsedMessageObj.version
+				isForwarded = parsedMessageObj.type === 'forward'
+				isEdited = parsedMessageObj.isEdited && true
+				isEncrypted = parsedMessageObj.isFromHub || parsedMessageObj.isPrivate || parsedMessageObj.message ? true : false
+
+				if (parsedMessageObj.images && Array.isArray(parsedMessageObj.images) && parsedMessageObj.images.length > 0) {
+					image = parsedMessageObj.images[0]
+				}
+
+				if (parsedMessageObj.gifs && Array.isArray(parsedMessageObj.gifs) && parsedMessageObj.gifs.length > 0) {
+					gif = parsedMessageObj.gifs[0]
+				}
+
+				if (parsedMessageObj.attachments && Array.isArray(parsedMessageObj.attachments) && parsedMessageObj.attachments.length > 0) {
+					attachment = parsedMessageObj.attachments[0]
+				}
+
+				if (parsedMessageObj.files && Array.isArray(parsedMessageObj.files) && parsedMessageObj.files.length > 0) {
+					file = parsedMessageObj.files[0]
+				}
+
+				this.messageObj.__renderCache = {
+					cacheKey,
+					message,
+					messageVersion2,
+					messageVersion2WithLink,
+					messageVersion2Node,
+					embedData,
+					attachmentEmbed,
+					videoEmbed,
+					repliedToData,
+					image,
+					gif,
+					attachment,
+					file,
+					isImageDeleted,
+					isGifDeleted,
+					isAttachmentDeleted,
+					isFileDeleted,
+					version,
+					isForwarded,
+					isEdited,
+					isEncrypted,
+					messageV2Display,
+					messageV2Raw,
+						reactions
+				}
+			} catch (error) {
+				message = this.messageObj.decodedMessage
 			}
+		}
 
-			message = parsedMessageObj.messageText ? parsedMessageObj.messageText : parsedMessageObj.message
-			repliedToData = this.messageObj.repliedToData
-			isImageDeleted = parsedMessageObj.isImageDeleted
-			isGifDeleted = parsedMessageObj.isGifDeleted
-			isAttachmentDeleted = parsedMessageObj.isAttachmentDeleted
-			isFileDeleted = parsedMessageObj.isFileDeleted
-			// reactions = parsedMessageObj.reactions || []
-			version = parsedMessageObj.version
-			isForwarded = parsedMessageObj.type === 'forward'
-			isEdited = parsedMessageObj.isEdited && true
-			isEncrypted = parsedMessageObj.isFromHub || parsedMessageObj.isPrivate || parsedMessageObj.message ? true : false
+		// Skip rendering if this is a reaction payload (should be handled upstream, but guard just in case)
+		if (isReactionPayload) {
+			return html`<li class="clearfix"></li>`
+		}
 
-			if (parsedMessageObj.images && Array.isArray(parsedMessageObj.images) && parsedMessageObj.images.length > 0) {
-				image = parsedMessageObj.images[0]
-			}
-
-			if (parsedMessageObj.gifs && Array.isArray(parsedMessageObj.gifs) && parsedMessageObj.gifs.length > 0) {
-				gif = parsedMessageObj.gifs[0]
-			}
-
-			if (parsedMessageObj.attachments && Array.isArray(parsedMessageObj.attachments) && parsedMessageObj.attachments.length > 0) {
-				attachment = parsedMessageObj.attachments[0]
-			}
-
-			if (parsedMessageObj.files && Array.isArray(parsedMessageObj.files) && parsedMessageObj.files.length > 0) {
-				file = parsedMessageObj.files[0]
-			}
-		} catch (error) {
-			message = this.messageObj.decodedMessage
+		// Prefer reactions map when available
+		const chatRef = this.messageObj.chatReference || this.messageObj.signature
+		if (this.reactionsMap && chatRef && this.reactionsMap[chatRef]) {
+			reactionsFromMap = Object.entries(this.reactionsMap[chatRef]).map(([emoji, list]) => {
+				const users = list.map((r) => ({
+					address: r.sender,
+					name: r.senderName
+				}))
+				return { type: emoji, qty: users.length, users }
+			})
 		}
 
 		let avatarImg = ''
@@ -1148,8 +1328,8 @@ class MessageTemplate extends LitElement {
 			const gifHTMLRes = new Image()
 			gifHTMLRes.src = gif
 			gifHTMLRes.style = 'max-width:45vh; max-height:40vh; border-radius: 5px; cursor: pointer;'
-			gifHTMLRes.onclick = () => {this.openDialogGif = true;}
-			gifHTMLRes.onload = () => {this.isGifLoaded = true;}
+			gifHTMLRes.onclick = () => {this.openDialogGif = true}
+			gifHTMLRes.onload = () => {this.isGifLoaded = true}
 			gifHTMLRes.onerror = () => {
 				if (this.gifFetches < 4) {
 					setTimeout(() => {
@@ -1236,23 +1416,26 @@ class MessageTemplate extends LitElement {
 		}
 
 		if (this.fontSize === 'font16') {
-			this.messageFontSize = "font-size: 16px"
-			this.replyFontSize = "font-size: 14px"
+			this.messageFontSize = 'font-size: 16px'
+			this.replyFontSize = 'font-size: 14px'
 		} else if (this.fontSize === 'font18') {
-			this.messageFontSize = "font-size: 18px"
-			this.replyFontSize = "font-size: 16px"
+			this.messageFontSize = 'font-size: 18px'
+			this.replyFontSize = 'font-size: 16px'
 		} else if (this.fontSize === 'font20') {
-			this.messageFontSize = "font-size: 20px"
-			this.replyFontSize = "font-size: 18px"
+			this.messageFontSize = 'font-size: 20px'
+			this.replyFontSize = 'font-size: 18px'
 		} else if (this.fontSize === 'font22') {
-			this.messageFontSize = "font-size: 22px"
-			this.replyFontSize = "font-size: 20px"
+			this.messageFontSize = 'font-size: 22px'
+			this.replyFontSize = 'font-size: 20px'
 		}
 
+		const hasEditedTimestamp = typeof this.messageObj.editedTimestamp === 'number'
 		edited = html`
 			<span class="edited-message-style">
 				${translate('chatpage.cchange68')}
-				<message-time timestamp=${(this.messageObj.editedTimestamp === undefined ? Date.now() : this.messageObj.editedTimestamp)}></message-time>
+				${hasEditedTimestamp ? html`
+					<message-time timestamp=${this.messageObj.editedTimestamp}></message-time>
+				` : ''}
 			</span>
 		`
 
@@ -1260,23 +1443,33 @@ class MessageTemplate extends LitElement {
 
 		decrypted = html`&nbsp;&nbsp;&nbsp;<mwc-icon style="font-size:16px; color: var(--chat-group);">key_off</mwc-icon>&nbsp;&nbsp;&nbsp;`
 
-		if (repliedToData) {
+		let repliedToDecoded = repliedToData && repliedToData.decodedMessage ? repliedToData.decodedMessage : null
+		if (repliedToDecoded && typeof repliedToDecoded === 'string') {
 			try {
-				repliedToData.decodedMessage = JSON.parse(repliedToData.decodedMessage)
+				repliedToDecoded = JSON.parse(repliedToDecoded)
 			} catch (error) { /* empty */ }
 		}
 
 		let repliedToMessageText = ''
 
-		if (repliedToData && repliedToData.decodedMessage && repliedToData.decodedMessage.messageText) {
+		if (repliedToDecoded && repliedToDecoded.messageText) {
 			try {
-				repliedToMessageText = generateHTML(repliedToData.decodedMessage.messageText, [StarterKit, Underline, Highlight, Mention])
+				repliedToMessageText = generateHTML(repliedToDecoded.messageText, [StarterKit, Underline, Highlight, Mention, TextStyle, Color.configure({ types: [TextStyle.name] })])
 			} catch (error) { /* empty */ }
-		} else if (repliedToData && repliedToData.decodedMessage && repliedToData.decodedMessage.message) {
+		} else if (repliedToDecoded && repliedToDecoded.message) {
 			try {
-				repliedToMessageText = this.convertHubMessageToJson(repliedToData.decodedMessage.message)
+				repliedToMessageText = this.convertHubMessageToJson(repliedToDecoded.message)
 			} catch (error) { /* empty */ }
 		}
+		const repliedToVersion = repliedToDecoded && repliedToDecoded.version ? repliedToDecoded.version : version
+		const replySenderDisplay = repliedToData && (repliedToData.senderName || (repliedToData.sender ? cropAddress(repliedToData.sender) : ''))
+		const replyMissingLabel = translate('chatpage.cchange66') || 'Original message unavailable'
+		const replyHeaderText = replySenderDisplay || replyMissingLabel
+		const canGoToReplied = repliedToData && !repliedToData.missing && (repliedToData.signature || repliedToData.chatReference || this.messageObj.repliedTo)
+		const hasBody = !!repliedToMessageText
+		const isReplyMissing = (repliedToData && repliedToData.missing) || !hasBody
+		const replyAccent = isReplyMissing ? 'var(--mdc-theme-error)' : 'var(--mdc-theme-primary)'
+		const replyContainerStyle = `${this.replyFontSize || ''} --reply-accent: ${replyAccent};`
 
 		let replacedMessage = ''
 
@@ -1287,156 +1480,176 @@ class MessageTemplate extends LitElement {
 			}
 		}
 
+		const displayedReactions = reactionsFromMap.length > 0 ? reactionsFromMap : reactions
+		const hasReactions = displayedReactions.length > 0
+		const formatReactionTooltip = (users) => {
+			if (!Array.isArray(users) || users.length === 0) return ''
+			const names = users.map((u) => u.name || u.nameMessageTemplate || cropAddress(u.address)).filter(Boolean)
+			return names.join('\n')
+		}
+
 		return hideit ? html`<li class="clearfix"></li>` : html`
 			<li
 				class="clearfix message-parent"
 				style="${
-					this.isSingleMessageInGroup === true
+	this.isSingleMessageInGroup === true
 					&& this.isLastMessageInGroup === false
 					&& reactions.length === 0 ?
-					'padding-bottom: 0;' : null
-				}
+		'padding-bottom: 0;' : null
+}
 				${this.isFirstMessage && 'margin-top: 20px;'}"
 			>
 				<div>
 					<div class="message-container" style="${this.isSingleMessageInGroup === true && this.isLastMessageInGroup === false && 'margin-bottom: 0'}">
 						<div class=${`message-subcontainer1 ${this.isInProgress ? 'message-sending' : ''}`}>
 							${this.isSingleMessageInGroup === false || (this.isSingleMessageInGroup === true && this.isLastMessageInGroup === true) ?
-								html`
+		html`
 									<div style=${this.myAddress === this.messageObj.sender ? 'cursor: auto;' : 'cursor: pointer;'}
 										@click=${() => {
-											if (this.myAddress === this.messageObj.sender) return;
-											this.setOpenUserInfo(true);
-											this.setUserName(this.messageObj);
-										}}
+		if (this.myAddress === this.messageObj.sender) return
+		this.setOpenUserInfo(true)
+		this.setUserName(this.messageObj)
+	}}
 										class="message-data-avatar"
 									>
 										${avatarImg}
 									</div>
 								`
-								: html`
+		: html`
 									<div class="message-data-avatar"></div>
 								`
-							}
+}
 							<div
 								class="${`
 									message-subcontainer2
 									${this.myAddress === this.messageObj.sender && 'message-myBg'}
 									${
-										(
-											(this.isFirstMessage === true && this.isSingleMessageInGroup === false)
+	(
+		(this.isFirstMessage === true && this.isSingleMessageInGroup === false)
 											|| (this.isSingleMessageInGroup === true && this.isLastMessageInGroup === true)
-										) && this.myAddress !== this.messageObj.sender ?
-											'message-triangle'
-										: (
-											(this.isFirstMessage === true && this.isSingleMessageInGroup === false)
+	) && this.myAddress !== this.messageObj.sender ?
+		'message-triangle'
+		: (
+			(this.isFirstMessage === true && this.isSingleMessageInGroup === false)
 											|| (this.isSingleMessageInGroup === true && this.isLastMessageInGroup === true)
-										) && this.myAddress === this.messageObj.sender ?
-											'message-myTriangle'
-										: null
-									}
+		) && this.myAddress === this.messageObj.sender ?
+			'message-myTriangle'
+			: null
+}
 								`}"
 								style="
 									${
-										this.isSingleMessageInGroup === true
+	this.isSingleMessageInGroup === true
 										&& this.isLastMessageInGroup === false ?
-											'margin-bottom: 0;'
-										: null
-									}
+		'margin-bottom: 0;'
+		: null
+}
 									${
-										this.isFirstMessage === false
+	this.isFirstMessage === false
 											&& this.isSingleMessageInGroup === true
 											&& this.isLastMessageInGroup === false ?
-											'border-radius: 8px 25px 25px 8px;'
-										: this.isFirstMessage === true
+		'border-radius: 8px 25px 25px 8px;'
+		: this.isFirstMessage === true
 											&& this.isSingleMessageInGroup === true
 											&& this.isLastMessageInGroup === false ?
-											'border-radius: 27px 25px 25px 12px;'
-										: this.isFirstMessage === false
+			'border-radius: 27px 25px 25px 12px;'
+			: this.isFirstMessage === false
 											&& this.isSingleMessageInGroup === true
 											&& this.isLastMessageInGroup === true ?
-											'border-radius: 10px 25px 25px 0;'
-										: this.isFirstMessage === true
+				'border-radius: 10px 25px 25px 0;'
+				: this.isFirstMessage === true
 											&& this.isSingleMessageInGroup === false
 											&& this.isLastMessageInGroup === true ?
-											'border-radius: 25px 25px 25px 0px;'
-										: null
-									}
+					'border-radius: 25px 25px 25px 0px;'
+					: null
+}
 								"
 							>
 								<div class="message-user-info">
 									${this.isFirstMessage ?
-										html`
+		html`
 											<span
 												style=${this.myAddress === this.messageObj.sender ? 'cursor: auto;' : 'cursor: pointer;'}
 												@click=${() => {
-													if (this.myAddress === this.messageObj.sender) return;
-													this.setOpenUserInfo(true);
-													this.setUserName(this.messageObj);
-												}}
+		if (this.myAddress === this.messageObj.sender) return
+		this.setOpenUserInfo(true)
+		this.setUserName(this.messageObj)
+	}}
 												class="message-data-name"
 											>
 												${nameMenu}
 											</span>
 										`
-										: null
-									}
+		: null
+}
 									${isForwarded ?
-										html`
+		html`
 											<span class="forwarded-text">${forwarded}</span>
 										`
-										: null
-									}
+		: null
+}
 									${this.isFirstMessage ?
-										html`
+		html`
 											<span class="message-data-level">${levelFounder}</span>
 										`
-										: null
-									}
+		: null
+}
 								</div>
 								${repliedToData &&
 									html`
 										<div
 											id="replyNameSize"
 											class="original-message"
-											style=${this.replyFontSize}
-											@click=${() => {this.goToRepliedMessage(repliedToData, this.messageObj);}}
+											style=${replyContainerStyle}
+											@click=${() => {
+		if (canGoToReplied) {
+			this.goToRepliedMessage(repliedToData, this.messageObj)
+		}
+	}}
 										>
 											<p
-												style=${'cursor: pointer; margin: 0 0 5px 0;'}
+												style=${`${canGoToReplied ? 'cursor: pointer;' : 'cursor: default;'} margin: 0 0 5px 0;`}
 												class=${
-													this.myAddress !== repliedToData.sender ?
-													'original-message-sender' : 'message-data-my-name'
-												}
+	this.myAddress !== repliedToData.sender ?
+		'original-message-sender' : 'message-data-my-name'
+}
 											>
-												${repliedToData.senderName ? repliedToData.senderName : cropAddress(repliedToData.sender)}
+												${replyHeaderText}
 											</p>
 											<p class="replied-message">
-												${version && version.toString() === '1' ?
-													html`
+												${repliedToVersion && repliedToVersion.toString() === '1' && repliedToDecoded && repliedToDecoded.messageText ?
+		html`
 														<div id="replyFontSize" style=${this.replyFontSize}>
-															${repliedToData.decodedMessage.messageText}
+															${repliedToDecoded.messageText}
 														</div>
 													`
-													: ''
-												}
-												${+version > 1 && repliedToMessageText ?
-													html`
+		: ''
+}
+												${+repliedToVersion > 1 && repliedToMessageText ?
+		html`
 														<div id="replyFontSize" style=${this.replyFontSize}>
 															${unsafeHTML(repliedToMessageText)}
 														</div>
 													`
-													: ''
-												}
+		: ''
+}
+												${!repliedToMessageText && !(repliedToDecoded && repliedToDecoded.messageText) ?
+		html`
+														<div id="replyFontSize" style=${this.replyFontSize}>
+															${replyMissingLabel}
+														</div>
+													`
+		: ''
+}
 											</p>
 										</div>
 									`
-								}
+}
 								${image && !isImageDeleted && !this.viewImage && this.myAddress !== this.messageObj.sender ?
-									html`
+		html`
 										<div
-											@click=${() => {this.viewImage = true;}}
-											class=${[`image-container`, !this.isImageLoaded ? 'defaultSize' : '',].join(' ')}
+											@click=${() => {this.viewImage = true}}
+											class=${['image-container', !this.isImageLoaded ? 'defaultSize' : '',].join(' ')}
 											style=${this.isFirstMessage && 'margin-top: 10px;'}
 										>
 											<div
@@ -1454,14 +1667,14 @@ class MessageTemplate extends LitElement {
 											</div>
 										</div>
 									`
-									: html``
-								}
+		: html``
+}
 								${image && !isImageDeleted && (this.viewImage || this.myAddress === this.messageObj.sender) ?
-									html`
-										<div class=${[`image-container`,].join(' ')} style=${this.isFirstMessage && 'margin-top: 10px;'}>
+		html`
+										<div class=${['image-container',].join(' ')} style=${this.isFirstMessage && 'margin-top: 10px;'}>
 											${imageHTML}
 											${this.myAddress === this.messageObj.sender ?
-												html`
+		html`
 													<vaadin-icon
 														@click=${() => this.openDeleteImageDialog()}
 														icon="vaadin:close"
@@ -1469,12 +1682,12 @@ class MessageTemplate extends LitElement {
 														class="image-delete-icon"
 													></vaadin-icon>
 												`
-												: ''
-											}
+		: ''
+}
 										</div>
 									`
-									: image && isImageDeleted ?
-										html`
+		: image && isImageDeleted ?
+			html`
 											<div class="attachment-container">
 												<div class="attachment-info">
 													<p style=${'font-style: italic;'} class="attachment-name">
@@ -1483,13 +1696,13 @@ class MessageTemplate extends LitElement {
 												</div>
 											</div>
 										`
-									: html``
-								}
+			: html``
+}
 								${gif && !isGifDeleted && !this.viewImage && this.myAddress !== this.messageObj.sender ?
-									html`
+		html`
 										<div
-											@click=${() => {this.viewImage = true;}}
-											class=${[`image-container`, !this.isGifoaded ? 'defaultSize' : '', ].join(' ')}
+											@click=${() => {this.viewImage = true}}
+											class=${['image-container', !this.isGifoaded ? 'defaultSize' : '', ].join(' ')}
 											style=${this.isFirstMessage && 'margin-top: 10px;'}
 										>
 											<div
@@ -1507,19 +1720,19 @@ class MessageTemplate extends LitElement {
 											</div>
 										</div>
 									`
-									: html``
-								}
+		: html``
+}
 								${gif && !isGifDeleted && (this.viewImage || this.myAddress === this.messageObj.sender) ?
-									html`
+		html`
 										<div
 											class=${
-												[`image-container`, !this.isGifLoaded ? 'defaultSize' : '',].join(' ')
-											}
+	['image-container', !this.isGifLoaded ? 'defaultSize' : '',].join(' ')
+}
 											style=${this.isFirstMessage && 'margin-top: 10px;'}
 										>
 											${gifHTML}
 											${this.myAddress === this.messageObj.sender ?
-												html`
+		html`
 													<vaadin-icon
 														@click=${() => this.openDeleteGifDialog()}
 														icon="vaadin:close"
@@ -1527,12 +1740,12 @@ class MessageTemplate extends LitElement {
 														class="image-delete-icon"
 													></vaadin-icon>
 												`
-												: ''
-											}
+		: ''
+}
 										</div>
 									`
-									: gif && isGifDeleted ?
-										html`
+		: gif && isGifDeleted ?
+			html`
 											<div class="attachment-container">
 												<div class="attachment-info">
 													<p style=${'font-style: italic;'} class="attachment-name">
@@ -1541,10 +1754,10 @@ class MessageTemplate extends LitElement {
 												</div>
 											</div>
 										`
-									: html``
-								}
+			: html``
+}
 								${attachment && !isAttachmentDeleted ?
-									html`
+		html`
 										<div class="attachment-container">
 											<div class="attachment-icon-container">
 												<img src="/img/attachment-icon.png" alt="attachment-icon" class="attachment-icon" />
@@ -1554,7 +1767,7 @@ class MessageTemplate extends LitElement {
 													${attachment && attachment.attachmentName}
 												</p>
 												${attachment.attachmentSize > 0 ?
-												`<p class="attachment-size">
+		`<p class="attachment-size">
 													${roundToNearestDecimal(attachment.attachmentSize)} mb
 												</p>` : ''}
 											</div>
@@ -1565,7 +1778,7 @@ class MessageTemplate extends LitElement {
 												class="download-icon"
 											></vaadin-icon>
 											${this.myAddress === this.messageObj.sender ?
-												html`
+		html`
 													<vaadin-icon
 														@click=${() => this.openDeleteAttachmentDialog()}
 														class="image-delete-icon"
@@ -1574,12 +1787,12 @@ class MessageTemplate extends LitElement {
 													>
 													</vaadin-icon>
 												`
-												: html``
-											}
+		: html``
+}
 										</div>
 									`
-									: attachment && isAttachmentDeleted ?
-										html`
+		: attachment && isAttachmentDeleted ?
+			html`
 											<div class="attachment-container">
 												<div class="attachment-info">
 													<p style=${'font-style: italic;'} class="attachment-name">
@@ -1588,10 +1801,10 @@ class MessageTemplate extends LitElement {
 												</div>
 											</div>
 										`
-									: html``
-								}
+			: html``
+}
 								${file && !isFileDeleted ?
-									html`
+		html`
 										<div class="file-container">
 											<div class="file-icon-container">
 												<img src="/img/file-icon.png" alt="file-icon" class="file-icon" />
@@ -1611,7 +1824,7 @@ class MessageTemplate extends LitElement {
 												class="download-icon"
 											></vaadin-icon>
 											${this.myAddress === this.messageObj.sender ?
-												html`
+		html`
 													<vaadin-icon
 														@click=${() => this.openDeleteFileDialog()}
 														class="image-delete-icon"
@@ -1619,12 +1832,12 @@ class MessageTemplate extends LitElement {
 														slot="icon"
 													></vaadin-icon>
 												`
-												: html``
-											}
+		: html``
+}
 										</div>
 									`
-									: file && isFileDeleted ?
-										html`
+		: file && isFileDeleted ?
+			html`
 											<div class="attachment-container">
 												<div class="attachment-info">
 													<p style=${'font-style: italic;'} class="attachment-name">
@@ -1633,48 +1846,71 @@ class MessageTemplate extends LitElement {
 												</div>
 											</div>
 										`
-									: html``
-								}
+			: html``
+}
+								${embedData ?
+		html`
+										<image-embed
+											.embedData=${embedData}
+											.groupId=${Number(this.messageObj.txGroupId)}
+											.senderName=${this.messageObj.senderName || this.messageObj.sender}
+										></image-embed>
+									`
+		: ''
+}
+								${videoEmbed ?
+		html`
+										<video-embed
+											.embedData=${videoEmbed}
+											.groupId=${Number(this.messageObj.txGroupId)}
+											.senderName=${this.messageObj.senderName || this.messageObj.sender}
+										></video-embed>
+									`
+		: ''
+}
+								${attachmentEmbed ?
+		html`
+										<attachment-embed
+											.embedData=${attachmentEmbed}
+											.groupId=${Number(this.messageObj.txGroupId)}
+											.senderName=${this.messageObj.senderName || this.messageObj.sender}
+										></attachment-embed>
+									`
+		: ''
+}
 								<div id="messageContent" class="message" style=${image && replacedMessage !== '' && 'margin-top: 15px;'}>
-									${+version > 1 ? messageVersion2WithLink ?
-										html`
+									${+version > 1 ? html`
 											<div id="fontsize" style=${this.messageFontSize}>
-												${messageVersion2WithLink}
-											<div>
-										`
-										: html`
-											<div id="fontsize" style=${this.messageFontSize}>
-												${unsafeHTML(messageVersion2)}
-											<div>
-										`
-										: ''
-									}
+												${messageVersion2Node ? messageVersion2Node : unsafeHTML(messageV2Display || messageV2Raw || '')}
+											</div>
+										` : ''
+}
 									${version && version.toString() === '1' ?
-										html`
+		html`
 											<div id="fontsize" style=${this.messageFontSize}>
 												${unsafeHTML(this.emojiPicker.parse(replacedMessage))}
 											<div>
 										`
-										: ''
-									}
+		: ''
+}
 									${version && version.toString() === '0' ?
-										html`
+		html`
 											${unsafeHTML(this.emojiPicker.parse(replacedMessage))}
 										`
-										: ''
-									}
+		: ''
+}
 									<div
 										style=${isEdited ? 'justify-content: space-between;' : 'justify-content: flex-end;'}
 										class="${
-											(this.isFirstMessage === false
+	(this.isFirstMessage === false
 												&& this .isSingleMessageInGroup === true
 												&& this.isLastMessageInGroup === true
-											) ||
+	) ||
 											(this.isFirstMessage === true
 												&& this.isSingleMessageInGroup === false
 												&& this.isLastMessageInGroup === true
 											) ? 'message-data-time' : 'message-data-time-hidden'
-										}"
+}"
 									>
 										${isEdited ? html`<span>${edited}</span>` : ''}
 										${this.isInProgress ? html`
@@ -1714,12 +1950,12 @@ class MessageTemplate extends LitElement {
 													</div>
 												</div>
 											` : ''
-										}
+}
 								</div>
 							</div>
 						</div>
 						${this.isInProgress ? '' :
-							html`
+		html`
 								<chat-menu
 									tabindex="0"
 									class="chat-hover"
@@ -1748,58 +1984,58 @@ class MessageTemplate extends LitElement {
 								>
 								</chat-menu>
 							`
-						}
+}
 					</div>
-					<div class="message-reactions" style="${reactions.length > 0 && 'margin-top: 10px; margin-bottom: 5px;'}">
-						${reactions.map((reaction, index) => {
+					<div class="message-reactions ${this.isUpdatingReaction ? 'updating' : ''}" style="${hasReactions ? 'margin-top: 10px; margin-bottom: 5px;' : ''}">
+						${displayedReactions.map((reaction, index) => {
+							const reactionUsers = Array.isArray(reaction.users) ? reaction.users : []
+							const qty = typeof reaction.qty === 'number' ? reaction.qty : reactionUsers.length
+							const userHasReacted = reactionUsers.some((u) => u.address === this.myAddress)
+							const tooltipText = formatReactionTooltip(reactionUsers, reaction.type)
 							return html`
 								<span
-									@click=${() => this.sendMessage({type: 'reaction', editedMessageObj: this.messageObj, reaction: reaction.type,})}
+									@click=${() => {
+								// Optimistic toggle: update the reactions map immediately for responsiveness
+								const chatRef = this.messageObj.chatReference || this.messageObj.signature
+								const map = this.reactionsMap || {}
+								const bucket = map[chatRef] ? { ...map[chatRef] } : {}
+								const list = bucket[reaction.type] ? [...bucket[reaction.type]] : []
+								const myIdx = list.findIndex((u) => u.sender === this.myAddress)
+								if (userHasReacted && myIdx !== -1) {
+									list.splice(myIdx, 1)
+								} else if (!userHasReacted) {
+									list.push({
+										sender: this.myAddress,
+										senderName: this.loggedInUserName
+									})
+								}
+								if (list.length > 0) {
+									bucket[reaction.type] = list
+								} else {
+									delete bucket[reaction.type]
+								}
+								const updated = { ...map, [chatRef]: bucket }
+								this.reactionsMap = updated
+
+								this.sendMessage({
+									type: 'reaction',
+									editedMessageObj: this.messageObj,
+									reaction: reaction.type,
+									contentState: !userHasReacted,
+									optimistic: true,
+									messageQueue: this.messageQueue
+								})
+							}}
 									id=${`reactions-${index}`}
 									class="reactions-bg"
 								>
-									${reaction.type} ${reaction.qty}
+									${reaction.type} ${qty}
 									<vaadin-tooltip
 										for=${`reactions-${index}`}
 										position="top"
 										hover-delay=${400}
 										hide-delay=${1}
-										text=${
-											reaction.users.length > 3 ?
-												`
-													${reaction.users[0].name ? reaction.users[0].nameMessageTemplate : cropAddress(reaction.users[0].address)},
-													${reaction.users[1].name ? reaction.users[1].name : cropAddress(reaction.users[1].address)},
-													${reaction.users[2].name ? reaction.users[2].name : cropAddress(reaction.users[2].address)} ${get('chatpage.cchange71')}
-													${reaction.users.length - 3} ${get('chatpage.cchange72')}
-													${reaction.users.length - 3 > 1 ? html`${get('chatpage.cchange73')}` : ''}
-													${get('chatpage.cchange74')}
-													${reaction.type}
-												`
-											: reaction.users.length === 3 ?
-												`
-													${reaction.users[0].name ? reaction.users[0].name : cropAddress(reaction.users[0].address)},
-													${reaction.users[1].name ? reaction.users[1].name : cropAddress(reaction.users[1].address)}
-													${get('chatpage.cchange71')}
-													${reaction.users[2].name ? reaction.users[2].name : cropAddress(reaction.users[2].address)}
-													${get('chatpage.cchange74')}
-													${reaction.type}
-												`
-											: reaction.users.length === 2 ?
-												`
-													${reaction.users[0].name ? reaction.users[0].name : cropAddress(reaction.users[0].address)}
-													${get('chatpage.cchange71')}
-													${reaction.users[1].name ? reaction.users[1].namMessageTemplatee : cropAddress(reaction.users[1].address)}
-													${get('chatpage.cchange74')}
-													${reaction.type}
-												`
-											: reaction.users.length === 1 ?
-												`
-													${reaction.users[0].name ? reaction.users[0].name : cropAddress(reaction.users[0].address)}
-													${get('chatpage.cchange74')}
-													${reaction.type}
-												`
-											: ''
-										}
+										text=${tooltipText}
 									>
 									</vaadin-tooltip>
 								</span>
@@ -1817,21 +2053,21 @@ class MessageTemplate extends LitElement {
 				toblockaddress=${this.messageObj.sender}
 			>
 			</chat-modals>
-			<mwc-dialog id="showDialogPublicKey" ?open=${this.openDialogImage} @closed=${() => {this.openDialogImage = false;}}>
+			<mwc-dialog id="showDialogPublicKey" ?open=${this.openDialogImage} @closed=${() => {this.openDialogImage = false}}>
 				<div class="dialog-header"></div>
 				<div class="dialog-container imageContainer">
 					${this.openDialogImage ? html`<img src=${imageUrl} style="height: auto; max-height: 80vh; width: auto; max-width: 80vw; object-fit: contain; border-radius: 5px;">` : ''}
 				</div>
-				<mwc-button slot="primaryAction" dialogAction="cancel" class="red" @click=${() => {this.openDialogImage = false;}}>
+				<mwc-button slot="primaryAction" dialogAction="cancel" class="red" @click=${() => {this.openDialogImage = false}}>
 					${translate('general.close')}
 				</mwc-button>
 			</mwc-dialog>
-			<mwc-dialog id="showDialogPublicKey" ?open=${this.openDialogGif} @closed=${() => {this.openDialogGif = false;}}>
+			<mwc-dialog id="showDialogPublicKey" ?open=${this.openDialogGif} @closed=${() => {this.openDialogGif = false}}>
 				<div class="dialog-header"></div>
 				<div class="dialog-container imageContainer">
 					${gifHTMLDialog}
 				</div>
-				<mwc-button slot="primaryAction" dialogAction="cancel" class="red" @click=${() => {this.openDialogGif = false;}}>
+				<mwc-button slot="primaryAction" dialogAction="cancel" class="red" @click=${() => {this.openDialogGif = false}}>
 					${translate('general.close')}
 				</mwc-button>
 			</mwc-dialog>
@@ -1844,9 +2080,9 @@ class MessageTemplate extends LitElement {
 						${translate('login.lp4')}
 					</button>
 					<button class="modal-button" @click=${() => {
-						this.sendMessage({type: 'delete', name: image.name, identifier: image.identifier, editedMessageObj: this.messageObj});
-						this.closeDeleteImageDialog();
-					}}>
+		this.sendMessage({type: 'delete', name: image.name, identifier: image.identifier, editedMessageObj: this.messageObj})
+		this.closeDeleteImageDialog()
+	}}>
 						${translate('general.yes')}
 					</button>
 				</div>
@@ -1860,9 +2096,9 @@ class MessageTemplate extends LitElement {
 						${translate('login.lp4')}
 					</button>
 					<button class="modal-button" @click=${() => {
-						this.sendMessage({type: 'deleteGif', gif: gif, name: gif.name, identifier: gif.identifier, editedMessageObj: this.messageObj});
-						this.closeDeleteGifDialog();
-					}}>
+		this.sendMessage({type: 'deleteGif', gif: gif, name: gif.name, identifier: gif.identifier, editedMessageObj: this.messageObj})
+		this.closeDeleteGifDialog()
+	}}>
 						${translate('general.yes')}
 					</button>
 				</div>
@@ -1876,9 +2112,9 @@ class MessageTemplate extends LitElement {
 						${translate('login.lp4')}
 					</button>
 					<button class="modal-button" @click=${() => {
-						this.sendMessage({type: 'deleteAttachment', attachment: attachment, name: attachment.name, identifier: attachment.identifier, editedMessageObj: this.messageObj});
-						this.closeDeleteAttachmentDialog();
-					}}>
+		this.sendMessage({type: 'deleteAttachment', attachment: attachment, name: attachment.name, identifier: attachment.identifier, editedMessageObj: this.messageObj})
+		this.closeDeleteAttachmentDialog()
+	}}>
 						${translate('general.yes')}
 					</button>
 				</div>
@@ -1892,15 +2128,15 @@ class MessageTemplate extends LitElement {
 						${translate('login.lp4')}
 					</button>
 					<button class="modal-button" @click=${() => {
-						this.sendMessage({type: 'deleteFile', file: file, name: file.name, identifier: file.identifier, editedMessageObj: this.messageObj});
-						this.closeDeleteFileDialog();
-					}}>
+		this.sendMessage({type: 'deleteFile', file: file, name: file.name, identifier: file.identifier, editedMessageObj: this.messageObj})
+		this.closeDeleteFileDialog()
+	}}>
 						${translate('general.yes')}
 					</button>
 				</div>
 			</mwc-dialog>
 			<paper-dialog id="downloadProgressDialog" class="progress" modal>
-				<span class="close-download"><paper-icon-button icon="icons:close" @click="${() => this.closeDownloadProgressDialog()}" title="${translate("general.close")}"></paper-icon-button></span>
+				<span class="close-download"><paper-icon-button icon="icons:close" @click="${() => this.closeDownloadProgressDialog()}" title="${translate('general.close')}"></paper-icon-button></span>
 				<div class="lds-roller">
 					<div></div>
 					<div></div>
@@ -1969,86 +2205,86 @@ class MessageTemplate extends LitElement {
 				if (this.messageFontSize === 'font16') {
 					const setFontSize16 = this.shadowRoot.querySelectorAll('#fontsize')
 					setFontSize16.forEach((replaceFontSizeTo16) => {
-						replaceFontSizeTo16.removeAttribute("style")
-						replaceFontSizeTo16.setAttribute("style", "font-size: 16px;")
+						replaceFontSizeTo16.removeAttribute('style')
+						replaceFontSizeTo16.setAttribute('style', 'font-size: 16px;')
 					})
 					const setNameSize16 = this.shadowRoot.querySelectorAll('#namesize')
 					setNameSize16.forEach((replaceNameSizeTo16) => {
-						replaceNameSizeTo16.removeAttribute("style")
-						replaceNameSizeTo16.setAttribute("style", "font-size: 16px;")
+						replaceNameSizeTo16.removeAttribute('style')
+						replaceNameSizeTo16.setAttribute('style', 'font-size: 16px;')
 					})
 					const setReplyFontSize16 = this.shadowRoot.querySelectorAll('#replyFontSize')
 					setReplyFontSize16.forEach((replaceReplayFontSizeTo16) => {
-						replaceReplayFontSizeTo16.removeAttribute("style")
-						replaceReplayFontSizeTo16.setAttribute("style", "font-size: 14px;")
+						replaceReplayFontSizeTo16.removeAttribute('style')
+						replaceReplayFontSizeTo16.setAttribute('style', 'font-size: 14px;')
 					})
 					const setReplyNameSize16 = this.shadowRoot.querySelectorAll('#replyNameSize')
 					setReplyNameSize16.forEach((replaceReplayNameSizeTo16) => {
-						replaceReplayNameSizeTo16.removeAttribute("style")
-						replaceReplayNameSizeTo16.setAttribute("style", "font-size: 14px;")
+						replaceReplayNameSizeTo16.removeAttribute('style')
+						replaceReplayNameSizeTo16.setAttribute('style', 'font-size: 14px;')
 					})
 				} else if (this.messageFontSize === 'font18') {
 					const setFontSize18 = this.shadowRoot.querySelectorAll('#fontsize')
 					setFontSize18.forEach((replaceFontSizeTo18) => {
-						replaceFontSizeTo18.removeAttribute("style")
-						replaceFontSizeTo18.setAttribute("style", "font-size: 18px;")
+						replaceFontSizeTo18.removeAttribute('style')
+						replaceFontSizeTo18.setAttribute('style', 'font-size: 18px;')
 					})
 					const setNameSize18 = this.shadowRoot.querySelectorAll('#namesize')
 					setNameSize18.forEach((replaceNameSizeTo18) => {
-						replaceNameSizeTo18.removeAttribute("style")
-						replaceNameSizeTo18.setAttribute("style", "font-size: 18px;")
+						replaceNameSizeTo18.removeAttribute('style')
+						replaceNameSizeTo18.setAttribute('style', 'font-size: 18px;')
 					})
 					const setReplyFontSize18 = this.shadowRoot.querySelectorAll('#replyFontSize')
 					setReplyFontSize18.forEach((replaceReplayFontSizeTo18) => {
-						replaceReplayFontSizeTo18.removeAttribute("style")
-						replaceReplayFontSizeTo18.setAttribute("style", "font-size: 16px;")
+						replaceReplayFontSizeTo18.removeAttribute('style')
+						replaceReplayFontSizeTo18.setAttribute('style', 'font-size: 16px;')
 					})
 					const setReplyNameSize18 = this.shadowRoot.querySelectorAll('#replyNameSize')
 					setReplyNameSize18.forEach((replaceReplayNameSizeTo18) => {
-						replaceReplayNameSizeTo18.removeAttribute("style")
-						replaceReplayNameSizeTo18.setAttribute("style", "font-size: 16px;")
+						replaceReplayNameSizeTo18.removeAttribute('style')
+						replaceReplayNameSizeTo18.setAttribute('style', 'font-size: 16px;')
 					})
 				} else if (this.messageFontSize === 'font20') {
 					const setFontSize20 = this.shadowRoot.querySelectorAll('#fontsize')
 					setFontSize20.forEach((replaceFontSizeTo20) => {
-						replaceFontSizeTo20.removeAttribute("style")
-						replaceFontSizeTo20.setAttribute("style", "font-size: 20px;")
+						replaceFontSizeTo20.removeAttribute('style')
+						replaceFontSizeTo20.setAttribute('style', 'font-size: 20px;')
 					})
 					const setNameSize20 = this.shadowRoot.querySelectorAll('#namesize')
 					setNameSize20.forEach((replaceNameSizeTo20) => {
-						replaceNameSizeTo20.removeAttribute("style")
-						replaceNameSizeTo20.setAttribute("style", "font-size: 20px;")
+						replaceNameSizeTo20.removeAttribute('style')
+						replaceNameSizeTo20.setAttribute('style', 'font-size: 20px;')
 					})
 					const setReplyFontSize20 = this.shadowRoot.querySelectorAll('#replyFontSize')
 					setReplyFontSize20.forEach((replaceReplayFontSizeTo20) => {
-						replaceReplayFontSizeTo20.removeAttribute("style")
-						replaceReplayFontSizeTo20.setAttribute("style", "font-size: 18px;")
+						replaceReplayFontSizeTo20.removeAttribute('style')
+						replaceReplayFontSizeTo20.setAttribute('style', 'font-size: 18px;')
 					})
 					const setReplyNameSize20 = this.shadowRoot.querySelectorAll('#replyNameSize')
 					setReplyNameSize20.forEach((replaceReplayNameSizeTo20) => {
-						replaceReplayNameSizeTo20.removeAttribute("style")
-						replaceReplayNameSizeTo20.setAttribute("style", "font-size: 18px;")
+						replaceReplayNameSizeTo20.removeAttribute('style')
+						replaceReplayNameSizeTo20.setAttribute('style', 'font-size: 18px;')
 					})
 				} else if (this.messageFontSize === 'font22') {
 					const setFontSize22 = this.shadowRoot.querySelectorAll('#fontsize')
 					setFontSize22.forEach((replaceFontSizeTo22) => {
-						replaceFontSizeTo22.removeAttribute("style")
-						replaceFontSizeTo22.setAttribute("style", "font-size: 22px;")
+						replaceFontSizeTo22.removeAttribute('style')
+						replaceFontSizeTo22.setAttribute('style', 'font-size: 22px;')
 					})
 					const setNameSize22 = this.shadowRoot.querySelectorAll('#namesize')
 					setNameSize22.forEach((replaceNameSizeTo22) => {
-						replaceNameSizeTo22.removeAttribute("style")
-						replaceNameSizeTo22.setAttribute("style", "font-size: 22px;")
+						replaceNameSizeTo22.removeAttribute('style')
+						replaceNameSizeTo22.setAttribute('style', 'font-size: 22px;')
 					})
 					const setReplyFontSize22 = this.shadowRoot.querySelectorAll('#replyFontSize')
 					setReplyFontSize22.forEach((replaceReplayFontSizeTo22) => {
-						replaceReplayFontSizeTo22.removeAttribute("style")
-						replaceReplayFontSizeTo22.setAttribute("style", "font-size: 20px;")
+						replaceReplayFontSizeTo22.removeAttribute('style')
+						replaceReplayFontSizeTo22.setAttribute('style', 'font-size: 20px;')
 					})
 					const setReplyNameSize22 = this.shadowRoot.querySelectorAll('#replyNameSize')
 					setReplyNameSize22.forEach((replaceReplayNameSizeTo22) => {
-						replaceReplayNameSizeTo22.removeAttribute("style")
-						replaceReplayNameSizeTo22.setAttribute("style", "font-size: 20px;")
+						replaceReplayNameSizeTo22.removeAttribute('style')
+						replaceReplayNameSizeTo22.setAttribute('style', 'font-size: 20px;')
 					})
 				}
 			}
@@ -2067,19 +2303,13 @@ class MessageTemplate extends LitElement {
 			overlay.shadowRoot.getElementById('overlay').style.cssText =
 				'background-color: transparent; box-shadow: rgb(50 50 93 / 25%) 0px 2px 5px -1px, rgb(0 0 0 / 30%) 0px 1px 3px -1px'
 			overlay.shadowRoot.getElementById('content').style.cssText =
-				'background-color: var(--reactions-tooltip-bg); color: var(--chat-bubble-msg-color); text-align: center; padding: 20px 10px; border-radius: 8px; font-family: Roboto, sans-serif; letter-spacing: 0.3px; font-weight: 300; font-size: 13.5px; transition: all 0.3s ease-in-out;'
+				'background-color: var(--reactions-tooltip-bg); color: var(--chat-bubble-msg-color); text-align: center; padding: 20px 10px; border-radius: 8px; font-family: Roboto, sans-serif; letter-spacing: 0.3px; font-weight: 300; font-size: 13.5px; transition: all 0.3s ease-in-out; white-space: pre-line;'
 		})
-
-		this.clearConsole()
-
-		setInterval(() => {
-			this.clearConsole()
-		}, 60000)
 	}
 
 	convertHubMessageToJson(message) {
-		let newJson = generateJSON(`${message}`, [StarterKit, Underline, Highlight, Mention])
-		return generateHTML(newJson, [StarterKit, Underline, Highlight, Mention])
+		let newJson = generateJSON(`${message}`, [StarterKit, Underline, Highlight, Mention, TextStyle, Color.configure({ types: [TextStyle.name] })])
+		return generateHTML(newJson, [StarterKit, Underline, Highlight, Mention, TextStyle, Color.configure({ types: [TextStyle.name] })])
 	}
 
 	async closeDownloadProgressDialog() {
@@ -2263,6 +2493,14 @@ class MessageTemplate extends LitElement {
 			return true
 		}
 
+		if (changedProperties.has('reactionsMap')) {
+			return true
+		}
+
+		if (changedProperties.has('isUpdatingReaction')) {
+			return true
+		}
+
 		return false
 	}
 
@@ -2335,7 +2573,7 @@ class ChatMenu extends LitElement {
 				<div
 					class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
 					data-text="${translate('blockpage.bcchange14')}"
-					@click="${() => {if (this.version === '0') {this.versionErrorSnack(); return;} this.messageForwardFunc();}}"
+					@click="${() => {if (this.version === '0') {this.versionErrorSnack(); return} this.messageForwardFunc()}}"
 				>
 					<vaadin-icon icon="vaadin:arrow-forward" slot="icon"></vaadin-icon>
 				</div>
@@ -2353,47 +2591,60 @@ class ChatMenu extends LitElement {
 				>
 					<vaadin-icon icon="vaadin:copy" slot="icon"></vaadin-icon>
 				</div>
-				<div
-					class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
-					data-text="${translate('blockpage.bcchange11')}"
-					@click="${() => {if (this.version === '0') {this.versionErrorSnack(); return;} this.setRepliedToMessageObj({...this.originalMessage, version: this.version,});}}"
-				>
-					<vaadin-icon icon="vaadin:reply" slot="icon"></vaadin-icon>
-				</div>
-				${this.myAddress === this.originalMessage.sender && !this.gif ?
-					html`
-						<div
-							class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
-							data-text="${translate('blockpage.bcchange12')}"
+					<div
+						class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
+						data-text="${translate('blockpage.bcchange11')}"
+						@click="${() => {if (this.version === '0') {this.versionErrorSnack(); return} this.setRepliedToMessageObj({...this.originalMessage, version: this.version,})}}"
+					>
+						<vaadin-icon icon="vaadin:reply" slot="icon"></vaadin-icon>
+					</div>
+					<div
+						class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
+						data-text="${translate('chatpage.cchange74') || 'React'}"
+						@click=${(e) => {
+							if (!this.emojiPicker || !this.setToggledMessage) return
+							this.setToggledMessage(this.originalMessage)
+							if (typeof this.emojiPicker.togglePicker === 'function') {
+								this.emojiPicker.togglePicker(e.currentTarget)
+							}
+						}}
+					>
+						<vaadin-icon icon="vaadin:smiley-o" slot="icon"></vaadin-icon>
+					</div>
+					${this.myAddress === this.originalMessage.sender && !this.gif ?
+		html`
+							<div
+								class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
+								data-text="${translate('blockpage.bcchange12')}"
 							@click=${() => {
-								if (this.version === '0') {
-									this.versionErrorSnack(); 
-									return;
-								}
-								this.setEditedMessageObj(this.originalMessage);
-							}}
+		if (this.version === '0') {
+			this.versionErrorSnack() 
+			return
+		}
+		this.setEditedMessageObj(this.originalMessage)
+	}}
 						>
 							<vaadin-icon icon="vaadin:pencil" slot="icon"></vaadin-icon>
 						</div>
 					`
-					: html`
+		: html`
 						<div></div>
 					`
-				}
+}
 				${this.myAddress !== this.originalMessage.sender ?
-					html`
+		html`
 						<div
 							class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
 							data-text="${translate('blockpage.bcchange18')}"
-							@click=${(e) => {e.preventDefault(); this.setUserName(this.originalMessage); this.setOpenTipUser(true);}}
+							@click=${(e) => {e.preventDefault(); this.setUserName(this.originalMessage); this.setOpenTipUser(true)}}
 						>
 							<vaadin-icon icon="vaadin:dollar" slot="icon"></vaadin-icon>
 						</div>
 					`
-					: html`
+		: html`
 						<div></div>
 					`
-				}
+}
 				<div
 					class=${`menu-icon ${!this.firstMessageInChat ? 'tooltip' : ''}`}
 					data-text="${translate('blockpage.bcchange10')}"
@@ -2402,7 +2653,7 @@ class ChatMenu extends LitElement {
 					<vaadin-icon icon="vaadin:ellipsis-dots-h" slot="icon"></vaadin-icon>
 				</div>
 				${this.showBlockAddressIcon ?
-					html`
+		html`
 						<div class="block-user-container">
 							<div class="block-user" @click="${() => this.showBlockUserModal()}">
 								<p>${translate('blockpage.bcchange1')}</p>
@@ -2410,10 +2661,10 @@ class ChatMenu extends LitElement {
 							</div>
 						</div>
 					`
-					: html`
+		: html`
 						<div></div>
 					`
-				}
+}
 			</div>
 		`
 	}

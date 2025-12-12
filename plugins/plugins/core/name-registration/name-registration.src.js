@@ -17,6 +17,9 @@ import '@vaadin/grid'
 import '@vaadin/icon'
 import '@vaadin/icons'
 import '@vaadin/text-field'
+import { Buffer } from 'buffer'
+import { mapNameErrorMessage } from '../../utils/functions'
+import { orderNamesWithPrimaryFirst } from './name-helpers.src'
 
 // Multi language support
 import { get, registerTranslateConfig, translate, use } from '../../../../core/translate'
@@ -51,7 +54,12 @@ class NameRegistration extends LitElement {
 			toCancelSellName: { type: String },
 			toUpdateName: { type: String },
 			errorMessage: { type: String },
-			successMessage: { type: String }
+			successMessage: { type: String },
+			primaryName: { type: String },
+			registerNameValue: { type: String },
+			registerDescValue: { type: String },
+			updateNewNameValue: { type: String },
+			updateDescValue: { type: String }
 		}
 	}
 
@@ -80,53 +88,90 @@ class NameRegistration extends LitElement {
 		this.toCancelSellName = ''
 		this.errorMessage = ''
 		this.successMessage = ''
+		this.primaryName = ''
+		this.registerNameValue = ''
+		this.registerDescValue = ''
+		this.updateNewNameValue = ''
+		this.updateDescValue = ''
+		this.lastRegisterNameRaw = ''
+		this.lastUpdateNameRaw = ''
+	}
+
+	firstUpdated() {
+		this._updateCounters()
+	}
+
+	_validateNameRules(name, data) {
+		const encoder = new TextEncoder()
+		const nameBytes = encoder.encode(name || '')
+		const dataBytes = encoder.encode(data || '')
+
+		if (nameBytes.length < 3 || nameBytes.length > 40) {
+			return translate('registernamepage.nchange_length_error') || 'Name must be between 3 and 40 bytes'
+		}
+		if (dataBytes.length > 4000) {
+			return translate('registernamepage.nchange_data_length_error') || 'Description/data must be 4000 bytes or less'
+		}
+		if (name.trim() !== name) {
+			return translate('registernamepage.nchange_whitespace_error') || 'Name cannot have leading/trailing whitespace'
+		}
+		// Basic address-like check: starts with Q and length 25-34
+		if (this._looksLikeAddress(name)) {
+			return translate('registernamepage.nchange49') || 'Name cannot look like a QORT address.'
+		}
+		return null
+	}
+
+	_byteLength(str) {
+		const encoder = new TextEncoder()
+		return encoder.encode(str || '').length
+	}
+
+	_limitUtf8(str, maxBytes) {
+		let value = str || ''
+		const encoder = new TextEncoder()
+		while (encoder.encode(value).length > maxBytes) {
+			value = value.slice(0, -1)
+		}
+		return value
+	}
+
+	_normalizeNameInput(value) {
+		if (!value) return ''
+		let normalized = value.normalize('NFKC')
+		normalized = normalized.replace(/[\u200b\u200c\u200d\u2060\ufeff]/g, '')
+		normalized = normalized.replace(/\s+/g, ' ').trim()
+		return normalized
+	}
+
+	_looksLikeAddress(name) {
+		return /^Q[1-9A-HJ-NP-Za-km-z]{25,34}$/i.test((name || '').trim())
 	}
 
 	render() {
 		return html`
 			<div id="name-registration-page">
 				<div style="min-height:48px; display: flex; padding-bottom: 6px; margin: 2px;">
-					<h3 style="margin: 0; flex: 1; padding-top: .1em; display: inline;">${translate("sidemenu.sm2")}</h3>
-					<mwc-button style="float:right;" @click=${() =>
-						this.shadowRoot.querySelector('#registerNameDialog').show()}>
+					<h3 style="margin: 0; flex: 1; padding-top: .1em; display: inline;">${translate('sidemenu.sm2')}</h3>
+					<mwc-button style="float:right;" @click=${this.openRegisterNameDialog}>
 						<mwc-icon>add</mwc-icon>
-						${translate("registernamepage.nchange2")}
+						${translate('registernamepage.nchange2')}
 					</mwc-button>
 				</div>
-				<div class="divCard">
-					<h3 style="margin: 0; margin-bottom: 1em; text-align: center;">${translate("registernamepage.nchange3")}</h3>
-					<vaadin-grid theme="large" id="namesGrid" ?hidden="${this.isEmptyArray(this.names)}" aria-label="Names" .items="${this.names}" all-rows-visible>
-						<vaadin-grid-column width="5rem" flex-grow="0" header="${translate("registernamepage.nchange4")}" .renderer=${(root, column, data) => {
-						render(html`${this.renderAvatar(data.item)}`, root)
-						}}></vaadin-grid-column>
-						<vaadin-grid-column header="${translate("registernamepage.nchange5")}" path="name"></vaadin-grid-column>
-						<vaadin-grid-column header="${translate("registernamepage.nchange6")}" path="owner"></vaadin-grid-column>
-						<vaadin-grid-column width="14rem" flex-grow="0" header="${translate("registernamepage.nchange7")}" .renderer=${(root, column, data) => {
-						render(html`${this.renderAvatarButton(data.item)}`, root)
-						}}></vaadin-grid-column>
-						<vaadin-grid-column width="14rem" flex-grow="0" .renderer=${(root, column, data) => {
-						render(html`${this.renderUpdateNameButton(data.item)}`, root)
-						}}></vaadin-grid-column>
-						<vaadin-grid-column width="14rem" flex-grow="0" .renderer=${(root, column, data) => {
-						if (this.marketSellNames.some(e => e.owner === this.selectedAddress.address)) {
-						render(html`${this.renderCancelSellNameButton(data.item)}`, root)
-						} else {
-						render(html`${this.renderSellNameButton(data.item)}`, root)
-						}
-						}}></vaadin-grid-column>
-					</vaadin-grid>
-					${(this.isEmptyArray(this.names) && !this.isLoading) ? html`
-					<span style="color: var(--black);">${translate("registernamepage.nchange8")}</span>
-					`: ''}
-					${this.isLoading ? html`
-					<div class="spinner">
-						<paper-spinner-lite active></paper-spinner-lite>
+				<p style="margin: 4px 0; color: var(--black); font-size: 13px;">
+					${translate('registernamepage.nchange50')}
+				</p>
+					<div class="divCard">
+						<div style="margin-bottom: 1em;">
+							${this.renderPrimaryNameSection()}
+						</div>
+						<div>
+							${this.renderAdditionalNamesSection()}
+						</div>
 					</div>
-					` : ''}
-				</div>
 				<mwc-dialog id="registerNameDialog" scrimClickAction="${this.registerNameLoading ? '' : 'close'}">
 					<div style="text-align:center">
-						<h1>${translate("registernamepage.nchange9")}</h1>
+						<h1>${translate('registernamepage.nchange9')}</h1>
 						<hr>
 						<br>
 					</div>
@@ -137,10 +182,13 @@ class NameRegistration extends LitElement {
 						required
 						outlined
 						id="nameInput"
-						label="${translate("registernamepage.nchange5")}"
+						label="${translate('registernamepage.nchange5')}"
 						type="text"
+						@input=${this.onRegisterNameInput}
 						>
 						</mwc-textfield>
+						<div id="registerNameCounter" style="text-align:right; font-size:12px; color: var(--black); margin-top:4px;">0/40</div>
+						<div id="registerAddressWarning" style="text-align:right; font-size:12px; color: red; margin-top:2px;"></div>
 					</p>
 					<p>
 						<mwc-textfield
@@ -148,24 +196,26 @@ class NameRegistration extends LitElement {
 						?disabled="${this.registerNameLoading}"
 						outlined
 						id="descInput"
-						label="${translate("registernamepage.nchange10")}"
+						label="${translate('registernamepage.nchange10')}"
 						type="text"
+						@input=${this.onRegisterDescInput}
 						>
 						</mwc-textfield>
+						<div id="registerDescCounter" style="text-align:right; font-size:12px; color: var(--black); margin-top:4px;">0/4000</div>
 					</p>
 					<div style="text-align:right; height:36px;">
 						<span ?hidden="${!this.registerNameLoading}">
-						${translate("registernamepage.nchange11")} &nbsp;
+						${translate('registernamepage.nchange11')} &nbsp;
 						<paper-spinner-lite
 						style="margin-top:12px;"
 						?active="${this.registerNameLoading}"
-						alt="${translate("registernamepage.nchange12")}"></paper-spinner-lite>
+						alt="${translate('registernamepage.nchange12')}"></paper-spinner-lite>
 						</span>
 						<span ?hidden=${this.message === ''} style="${this.error ? 'color:red;' : 'color:green;'}">
 						${this.message}
 						</span><br>
 						<span>
-						<b>${translate("registernamepage.nchange13")} ${this.fee} QORT.</b>
+						<b>${translate('registernamepage.nchange13')} ${this.fee} QORT.</b>
 						</span>
 					</div>
 					<mwc-button
@@ -173,7 +223,7 @@ class NameRegistration extends LitElement {
 						slot="primaryAction"
 						@click=${this.registerName}
 						>
-						${translate("registernamepage.nchange14")}
+						${translate('registernamepage.nchange14')}
 					</mwc-button>
 					<mwc-button
 						?disabled="${this.registerNameLoading}"
@@ -181,12 +231,12 @@ class NameRegistration extends LitElement {
 						dialogAction="cancel"
 						class="red"
 						>
-						${translate("general.close")}
+						${translate('general.close')}
 					</mwc-button>
 				</mwc-dialog>
 				<mwc-dialog id="updateNameDialog" scrimClickAction="" escapeKeyAction="">
 					<div style="text-align:center">
-						<h1>${translate("publishpage.pchange2")} ${translate("login.name")}</h1>
+						<h1>${translate('publishpage.pchange2')} ${translate('login.name')}</h1>
 						<hr>
 						<br>
 					</div>
@@ -196,7 +246,7 @@ class NameRegistration extends LitElement {
 						readOnly
 						outlined
 						id="oldNameInput"
-						label="${translate("registernamepage.nchange41")}"
+						label="${translate('registernamepage.nchange41')}"
 						type="text"
 						value="${this.toUpdateName}"
 						>
@@ -208,34 +258,39 @@ class NameRegistration extends LitElement {
 						required
 						outlined
 						id="newNameInput"
-						label="${translate("registernamepage.nchange42")}"
+						label="${translate('registernamepage.nchange42')}"
 						type="text"
+						@input=${this.onUpdateNameInput}
 						>
 						</mwc-textfield>
+						<div id="updateNameCounter" style="text-align:right; font-size:12px; color: var(--black); margin-top:4px;">0/40</div>
+						<div id="updateAddressWarning" style="text-align:right; font-size:12px; color: red; margin-top:2px;"></div>
 					</p>
 					<p>
 						<mwc-textfield
 						style="width: 100%; color: var(--black);"
 						outlined
 						id="newDescInput"
-						label="${translate("registernamepage.nchange10")}"
+						label="${translate('registernamepage.nchange10')}"
 						type="text"
+						@input=${this.onUpdateDescInput}
 						>
 						</mwc-textfield>
+						<div id="updateDescCounter" style="text-align:right; font-size:12px; color: var(--black); margin-top:4px;">0/4000</div>
 					</p>
 					<div style="text-align:right; height:36px;">
 						<span ?hidden=${this.message === ''} style="${this.error ? 'color:red;' : 'color:green;'}">
 						${this.message}
 						</span><br>
 						<span>
-						<b>${translate("walletpage.wchange21")} ${this.updateFee} QORT.</b>
+						<b>${translate('walletpage.wchange21')} ${this.updateFee} QORT.</b>
 						</span>
 					</div>
 					<mwc-button
 						slot="primaryAction"
 						@click="${() => this.updateName()}"
 						>
-						${translate("publishpage.pchange2")} ${translate("login.name")}
+						${translate('publishpage.pchange2')} ${translate('login.name')}
 					</mwc-button>
 					<mwc-button
 						slot="secondaryAction"
@@ -243,13 +298,13 @@ class NameRegistration extends LitElement {
 						class="red"
 						@click="${() => this.closeUpdateNameDialog()}"
 						>
-						${translate("general.close")}
+						${translate('general.close')}
 					</mwc-button>
 				</mwc-dialog>
 				<mwc-dialog id="sellNameDialog" scrimClickAction="" escapeKeyAction="">
 					<div class="manage-group-dialog">
 						<div style="text-align: center;">
-							<h2>${translate("registernamepage.nchange19")}</h2>
+							<h2>${translate('registernamepage.nchange19')}</h2>
 							<hr />
 							<br>
 						</div>
@@ -259,7 +314,7 @@ class NameRegistration extends LitElement {
 							readOnly
 							outlined
 							id="toSellName"
-							label="${translate("registernamepage.nchange25")}"
+							label="${translate('registernamepage.nchange25')}"
 							type="text"
 							value="${this.toSellName}"
 							>
@@ -271,14 +326,14 @@ class NameRegistration extends LitElement {
 							required
 							outlined
 							id="toSellPrice"
-							label="${translate("registernamepage.nchange23")} (QORT)"
+							label="${translate('registernamepage.nchange23')} (QORT)"
 							type="number"
 							value="${this.toSellPrice}"
 							>
 							</mwc-textfield>
 						</p>
 						<div style="margin-bottom: 10px;">
-							<p style="margin-bottom: 0;">${translate("walletpage.wchange21")} <span style="font-weight: bold;">${this.sellFee} QORT<span></p>
+							<p style="margin-bottom: 0;">${translate('walletpage.wchange21')} <span style="font-weight: bold;">${this.sellFee} QORT<span></p>
 							<br>
 						</div>
 						${this.renderClearSuccess()}
@@ -290,7 +345,7 @@ class NameRegistration extends LitElement {
 							<div>
 								<vaadin-button ?disabled="${this.btnDisable}" theme="primary medium" style="width: 100%;" @click=${() => this.createSellName()}>
 								<vaadin-icon icon="vaadin:exit" slot="prefix"></vaadin-icon>
-								${translate("registernamepage.nchange19")}
+								${translate('registernamepage.nchange19')}
 								</vaadin-button>
 							</div>
 						</div>
@@ -300,13 +355,13 @@ class NameRegistration extends LitElement {
 						@click="${() => this.closeSellNameDialog()}"
 						class="red"
 						>
-						${translate("general.close")}
+						${translate('general.close')}
 					</mwc-button>
 				</mwc-dialog>
 				<mwc-dialog id="cancelSellNameDialog" scrimClickAction="" escapeKeyAction="">
 					<div class="manage-group-dialog">
 						<div style="text-align: center;">
-							<h2>${translate("registernamepage.nchange20")} ${translate("registernamepage.nchange5")}</h2>
+							<h2>${translate('registernamepage.nchange20')} ${translate('registernamepage.nchange5')}</h2>
 							<hr />
 							<br>
 						</div>
@@ -316,14 +371,14 @@ class NameRegistration extends LitElement {
 							readOnly
 							outlined
 							id="toCancelSellName"
-							label="${translate("registernamepage.nchange29")}"
+							label="${translate('registernamepage.nchange29')}"
 							type="text"
 							value="${this.toCancelSellName}"
 							>
 							</mwc-textfield>
 						</p>
 						<div style="margin-bottom: 10px;">
-							<p style="margin-bottom: 0;">${translate("walletpage.wchange21")} <span style="font-weight: bold;">${this.cancelSellFee} QORT<span></p>
+							<p style="margin-bottom: 0;">${translate('walletpage.wchange21')} <span style="font-weight: bold;">${this.cancelSellFee} QORT<span></p>
 							<br>
 						</div>
 						${this.renderClearSuccess()}
@@ -335,7 +390,7 @@ class NameRegistration extends LitElement {
 							<div>
 								<vaadin-button ?disabled="${this.btnDisable}" theme="primary medium" style="width: 100%;" @click=${() => this.createCancelSellName()}>
 								<vaadin-icon icon="vaadin:close-circle-o" slot="prefix"></vaadin-icon>
-								${translate("registernamepage.nchange20")} ${translate("registernamepage.nchange5")}
+								${translate('registernamepage.nchange20')} ${translate('registernamepage.nchange5')}
 								</vaadin-button>
 							</div>
 						</div>
@@ -345,35 +400,35 @@ class NameRegistration extends LitElement {
 						@click="${() => this.closeCancelSellNameDialog()}"
 						class="red"
 						>
-						${translate("general.close")}
+						${translate('general.close')}
 					</mwc-button>
 				</mwc-dialog>
 				<mwc-dialog id="buyErrorNameDialog" scrimClickAction="" escapeKeyAction="">
 					<div class="card-container">
 						<mwc-icon class="error-icon">warning</mwc-icon>
-						<h2>${translate("registernamepage.nchange35")}</h2>
-						<h4>${translate("registernamepage.nchange36")}</h4>
+						<h2>${translate('registernamepage.nchange35')}</h2>
+						<h4>${translate('registernamepage.nchange36')}</h4>
 					</div>
 					<mwc-button
 						slot="primaryAction"
 						@click=${() => this.closeBuyErrorNameDialog()}
 						class="red"
 						>
-						${translate("general.close")}
+						${translate('general.close')}
 					</mwc-button>
 				</mwc-dialog>
 				<mwc-dialog id="buyErrorPriceDialog" scrimClickAction="" escapeKeyAction="">
 					<div class="card-container">
 						<mwc-icon class="error-icon">warning</mwc-icon>
-						<h2>${translate("registernamepage.nchange37")}</h2>
-						<h4>${translate("registernamepage.nchange38")}</h4>
+						<h2>${translate('registernamepage.nchange37')}</h2>
+						<h4>${translate('registernamepage.nchange38')}</h4>
 					</div>
 					<mwc-button
 						slot="primaryAction"
 						@click=${() => this.closeBuyErrorPriceDialog()}
 						class="red"
 						>
-						${translate("general.close")}
+						${translate('general.close')}
 					</mwc-button>
 				</mwc-dialog>
 			</div>
@@ -388,20 +443,36 @@ class NameRegistration extends LitElement {
 		this.unitSellFee()
 		this.unitCancelSellFee()
 
-		const fetchNames = () => {
+		const fetchNames = async () => {
 			this.isLoading = true
-			parentEpml.request('apiCall', {
-				url: `/names/address/${this.selectedAddress.address}?limit=0&reverse=true`
-			}).then(res => {
-				setTimeout(() => { this.names = res }, 1)
+			try {
+				const [primaryRes, namesRes] = await Promise.all([
+					parentEpml.request('apiCall', { url: `/names/primary/${this.selectedAddress.address}` }).catch(() => ({})),
+					parentEpml.request('apiCall', { url: `/names/address/${this.selectedAddress.address}?limit=0&reverse=false` }).catch(() => [])
+				])
+
+				let names = Array.isArray(namesRes) ? namesRes : []
+				const primaryName = (primaryRes && primaryRes.name) ? primaryRes.name : ''
+				if (primaryName && names.length) {
+					names = orderNamesWithPrimaryFirst(primaryName, names)
+				}
+
+				setTimeout(() => {
+					this.primaryName = primaryName || (names[0] && names[0].name) || ''
+					this.names = names
+				}, 1)
+			} catch (error) {
+				console.error(error)
+				setTimeout(() => { this.names = [] }, 1)
+			} finally {
 				this.isLoading = false
-			})
+			}
 			setTimeout(fetchNames, this.config.user.nodeSettings.pingInterval)
 		}
 
 		const fetchMarketSellNames = async () => {
 			await parentEpml.request('apiCall', {
-				url: `/names/forsale?limit=0&reverse=true`
+				url: '/names/forsale?limit=0&reverse=true'
 			}).then(res => {
 				this.marketSellNames = res
 			})
@@ -503,11 +574,11 @@ class NameRegistration extends LitElement {
 				<div class="successBox">
 					<span style="color: green; float: left; padding-top: 4px; padding-left: 7px;">${this.successMessage}</span>
 					<span style="padding-top: 4px: padding-right: 7px; float: right;">
-						<mwc-icon-button class="btn-clear-success" title="${translate("general.close")}" icon="close" @click="${() => this.successMessage = ''}"></mwc-icon-button>
+						<mwc-icon-button class="btn-clear-success" title="${translate('general.close')}" icon="close" @click="${() => this.successMessage = ''}"></mwc-icon-button>
 					</span>
 				</div>
 				<div style="margin-bottom: 15px;">
-					<p style="margin-bottom: 0;">${translate("walletpage.wchange43")}</p>
+					<p style="margin-bottom: 0;">${translate('walletpage.wchange43')}</p>
 				</div>
 			`
 		}
@@ -522,11 +593,11 @@ class NameRegistration extends LitElement {
 				<div class="errorBox">
 					<span style="color: red; float: left; padding-top: 4px; padding-left: 7px;">${this.errorMessage}</span>
 					<span style="padding-top: 4px: padding-right: 7px; float: right;">
-						<mwc-icon-button class="btn-clear-error" title="${translate("general.close")}" icon="close" @click="${() => this.errorMessage = ''}"></mwc-icon-button>
+						<mwc-icon-button class="btn-clear-error" title="${translate('general.close')}" icon="close" @click="${() => this.errorMessage = ''}"></mwc-icon-button>
 					</span>
 				</div>
 				<div style="margin-bottom: 15px;">
-					<p style="margin-bottom: 0;">${translate("walletpage.wchange44")}</p>
+					<p style="margin-bottom: 0;">${translate('walletpage.wchange44')}</p>
 				</div>
 			`
 		}
@@ -558,6 +629,162 @@ class NameRegistration extends LitElement {
 
 	renderFailText() {
 		return html`${translate('registernamepage.nchange17')}`
+	}
+
+	openRegisterNameDialog() {
+		this.message = ''
+		this.error = false
+		this.registerNameValue = ''
+		this.registerDescValue = ''
+		this.lastRegisterNameRaw = ''
+		const nameField = this.shadowRoot.querySelector('#nameInput')
+		const descField = this.shadowRoot.querySelector('#descInput')
+		if (nameField) nameField.value = ''
+		if (descField) descField.value = ''
+		this._updateCounters()
+		this.shadowRoot.querySelector('#registerNameDialog').show()
+	}
+
+	onRegisterNameInput(e) {
+		const raw = e && e.target ? e.target.value : ''
+		const normalized = this._normalizeNameInput(raw)
+		const limitedNormalized = this._limitUtf8(normalized, 40)
+		if (this._byteLength(normalized) > this._byteLength(limitedNormalized)) {
+			if (e && e.target) {
+				e.target.value = this.lastRegisterNameRaw || ''
+			}
+		} else {
+			this.lastRegisterNameRaw = raw
+		}
+		this._updateCounters()
+	}
+
+	onRegisterDescInput(e) {
+		const limited = this._limitUtf8(e && e.target ? e.target.value : '', 4000)
+		if (e && e.target && e.target.value !== limited) {
+			e.target.value = limited
+		}
+		this._updateCounters()
+	}
+
+	onUpdateNameInput(e) {
+		const raw = e && e.target ? e.target.value : ''
+		const normalized = this._normalizeNameInput(raw)
+		const limitedNormalized = this._limitUtf8(normalized, 40)
+		if (this._byteLength(normalized) > this._byteLength(limitedNormalized)) {
+			if (e && e.target) {
+				e.target.value = this.lastUpdateNameRaw || ''
+			}
+		} else {
+			this.lastUpdateNameRaw = raw
+		}
+		this._updateCounters()
+	}
+
+	onUpdateDescInput(e) {
+		const limited = this._limitUtf8(e && e.target ? e.target.value : '', 4000)
+		if (e && e.target && e.target.value !== limited) {
+			e.target.value = limited
+		}
+		this._updateCounters()
+	}
+
+	_updateCounters() {
+		const nameField = this.shadowRoot && this.shadowRoot.getElementById('nameInput')
+		const descField = this.shadowRoot && this.shadowRoot.getElementById('descInput')
+		const updateNameField = this.shadowRoot && this.shadowRoot.getElementById('newNameInput')
+		const updateDescField = this.shadowRoot && this.shadowRoot.getElementById('newDescInput')
+
+		const registerNameCounter = this.shadowRoot && this.shadowRoot.getElementById('registerNameCounter')
+		const registerDescCounter = this.shadowRoot && this.shadowRoot.getElementById('registerDescCounter')
+		const updateNameCounter = this.shadowRoot && this.shadowRoot.getElementById('updateNameCounter')
+		const updateDescCounter = this.shadowRoot && this.shadowRoot.getElementById('updateDescCounter')
+		const registerAddressWarning = this.shadowRoot && this.shadowRoot.getElementById('registerAddressWarning')
+		const updateAddressWarning = this.shadowRoot && this.shadowRoot.getElementById('updateAddressWarning')
+
+		const registerNameVal = nameField ? nameField.value : (this.registerNameValue || '')
+		const registerDescVal = descField ? descField.value : (this.registerDescValue || '')
+		const updateNameVal = updateNameField ? updateNameField.value : (this.updateNewNameValue || '')
+		const updateDescVal = updateDescField ? updateDescField.value : (this.updateDescValue || '')
+
+		const normalizedRegister = this._limitUtf8(this._normalizeNameInput(registerNameVal), 40)
+		const normalizedUpdate = this._limitUtf8(this._normalizeNameInput(updateNameVal), 40)
+		if (registerNameCounter) {
+			registerNameCounter.textContent = `${this._byteLength(normalizedRegister)}/40`
+		}
+		if (updateNameCounter) {
+			updateNameCounter.textContent = `${this._byteLength(normalizedUpdate)}/40`
+		}
+		if (registerDescCounter) {
+			registerDescCounter.textContent = `${this._byteLength(registerDescVal || '')}/4000`
+		}
+		if (updateDescCounter) {
+			updateDescCounter.textContent = `${this._byteLength(updateDescVal || '')}/4000`
+		}
+		const addressWarn = translate('registernamepage.nchange49') || 'Name cannot look like a QORT address.'
+		const addressWarnText = (typeof addressWarn === 'string' && addressWarn.length > 0)
+			? addressWarn
+			: 'Name cannot look like a QORT address.'
+		if (registerAddressWarning) {
+			registerAddressWarning.textContent = this._looksLikeAddress(normalizedRegister) ? addressWarnText : ''
+		}
+		if (updateAddressWarning) {
+			updateAddressWarning.textContent = this._looksLikeAddress(normalizedUpdate) ? addressWarnText : ''
+		}
+	}
+
+	renderPrimaryNameSection() {
+		const primaryEntry = this.primaryName
+			? this.names.find(n => n.name === this.primaryName)
+			: (this.names[0] || null)
+		if (!primaryEntry) {
+			return html`<span style="color: var(--black);">${translate('registernamepage.nchange8')}</span>`
+		}
+		return html`
+			<vaadin-grid theme="large" .items="${[primaryEntry]}" all-rows-visible>
+				${this.renderNameColumns()}
+			</vaadin-grid>
+		`
+	}
+
+	renderAdditionalNamesSection() {
+		const additional = this.names.filter(n => n.name !== this.primaryName)
+		if (this.isEmptyArray(additional)) {
+			return html`<span style="color: var(--black);">${translate('registernamepage.nchange8')}</span>`
+		}
+		return html`
+			<vaadin-grid theme="large" .items="${additional}" all-rows-visible>
+				${this.renderNameColumns()}
+			</vaadin-grid>
+		`
+	}
+
+	renderNameColumns() {
+		return html`
+			<vaadin-grid-column width="5rem" flex-grow="0" header="${translate('registernamepage.nchange4')}" .renderer=${(root, column, data) => {
+	render(html`${this.renderAvatar(data.item)}`, root)
+}}></vaadin-grid-column>
+			<vaadin-grid-column header="${translate('registernamepage.nchange5')}" path="name"></vaadin-grid-column>
+			<vaadin-grid-column header="${translate('registernamepage.nchange6')}" path="owner"></vaadin-grid-column>
+			<vaadin-grid-column width="14rem" flex-grow="0" header="${translate('registernamepage.nchange7')}" .renderer=${(root, column, data) => {
+	render(html`${this.renderAvatarButton(data.item)}`, root)
+}}></vaadin-grid-column>
+			<vaadin-grid-column width="14rem" flex-grow="0" .renderer=${(root, column, data) => {
+		render(html`${this.renderUpdateNameButton(data.item)}`, root)
+	}}></vaadin-grid-column>
+			<vaadin-grid-column width="14rem" flex-grow="0" .renderer=${(root, column, data) => {
+		const isPrimaryName = data.item.name === this.primaryName
+		const hasMultipleNames = (this.names || []).length > 1
+		const primaryBlocked = isPrimaryName && hasMultipleNames
+		if (this.marketSellNames.some(e => e.owner === this.selectedAddress.address)) {
+			render(html`${this.renderCancelSellNameButton(data.item)}`, root)
+		} else if (primaryBlocked) {
+			render(html`<mwc-button class="green" disabled title="${translate('registernamepage.nchange51')}"><mwc-icon>sell</mwc-icon>&nbsp;${translate('registernamepage.nchange19')}</mwc-button>`, root)
+		} else {
+			render(html`${this.renderSellNameButton(data.item)}`, root)
+		}
+	}}></vaadin-grid-column>
+		`
 	}
 
 	renderAvatar(nameObj) {
@@ -615,7 +842,11 @@ class NameRegistration extends LitElement {
 		this.shadowRoot.getElementById('oldNameInput').value = ''
 		this.shadowRoot.getElementById('newNameInput').value = ''
 		this.shadowRoot.getElementById('newDescInput').value = ''
+		this.updateNewNameValue = ''
+		this.updateDescValue = ''
+		this.lastUpdateNameRaw = ''
 		this.toUpdateName = nameObj.name
+		this._updateCounters()
 		this.shadowRoot.querySelector('#updateNameDialog').show()
 	}
 
@@ -625,6 +856,10 @@ class NameRegistration extends LitElement {
 		this.shadowRoot.getElementById('oldNameInput').value = ''
 		this.shadowRoot.getElementById('newNameInput').value = ''
 		this.shadowRoot.getElementById('newDescInput').value = ''
+		this.updateNewNameValue = ''
+		this.updateDescValue = ''
+		this.lastUpdateNameRaw = ''
+		this._updateCounters()
 	}
 
 	renderCancelSellNameButton(nameObj) {
@@ -729,8 +964,21 @@ class NameRegistration extends LitElement {
 		this.error = false
 		this.message = ''
 		const feeInput = this.fee
-		const nameInput = this.shadowRoot.getElementById('nameInput').value
-		const descInput = this.shadowRoot.getElementById('descInput').value
+		const nameField = this.shadowRoot.getElementById('nameInput')
+		const descField = this.shadowRoot.getElementById('descInput')
+		const rawName = nameField ? nameField.value : this.registerNameValue
+		const normalizedName = this._normalizeNameInput(rawName)
+		const nameInput = this._limitUtf8(normalizedName, 40)
+		const descInput = this._limitUtf8(descField ? descField.value : this.registerDescValue, 4000)
+		if (nameField) nameField.value = rawName
+		if (descField) descField.value = descInput
+
+		const validationError = this._validateNameRules(nameInput, descInput)
+		if (validationError) {
+			this.error = true
+			this.message = validationError
+			return
+		}
 
 		// Check for valid...
 		this.registerNameLoading = true
@@ -762,7 +1010,7 @@ class NameRegistration extends LitElement {
 				getTxnRequestResponse(myTransaction)
 			} else {
 				this.error = true
-				this.message = this.renderFailText()
+				this.message = mapNameErrorMessage(nameInfo.message) || this.renderFailText()
 			}
 		}
 
@@ -787,14 +1035,14 @@ class NameRegistration extends LitElement {
 		const getTxnRequestResponse = (txnResponse) => {
 			if (txnResponse.success === false && txnResponse.message) {
 				this.error = true
-				this.message = txnResponse.message
+				this.message = mapNameErrorMessage(txnResponse.message)
 				throw new Error(txnResponse)
 			} else if (txnResponse.success === true && !txnResponse.data.error) {
 				this.message = this.renderSuccessText()
 				this.error = false
 			} else {
 				this.error = true
-				this.message = txnResponse.data.message
+				this.message = mapNameErrorMessage(txnResponse.data.message)
 				throw new Error(txnResponse)
 			}
 		}
@@ -809,8 +1057,21 @@ class NameRegistration extends LitElement {
 		this.message = ''
 		const updateFeeInput = this.updateFee
 		const oldNameInput = this.shadowRoot.getElementById('oldNameInput').value
-		const newNameInput = this.shadowRoot.getElementById('newNameInput').value
-		const newDescInput = this.shadowRoot.getElementById('newDescInput').value
+		const newNameField = this.shadowRoot.getElementById('newNameInput')
+		const newDescField = this.shadowRoot.getElementById('newDescInput')
+		const rawNewName = newNameField ? newNameField.value : this.updateNewNameValue
+		const normalizedNewName = this._normalizeNameInput(rawNewName)
+		const newNameInput = this._limitUtf8(normalizedNewName, 40)
+		const newDescInput = this._limitUtf8(newDescField ? newDescField.value : this.updateDescValue, 4000)
+		if (newNameField) newNameField.value = rawNewName
+		if (newDescField) newDescField.value = newDescInput
+
+		const validationError = this._validateNameRules(newNameInput || oldNameInput, newDescInput)
+		if (validationError) {
+			this.error = true
+			this.message = validationError
+			return
+		}
 
 		// Get Last Ref
 		const getLastRef = async () => {
@@ -839,7 +1100,7 @@ class NameRegistration extends LitElement {
 				getTxnRequestResponse(myTransaction)
 			} else {
 				this.error = true
-				this.message = this.renderFailText()
+				this.message = mapNameErrorMessage(nameInfo.message) || this.renderFailText()
 			}
 		}
 
@@ -872,14 +1133,14 @@ class NameRegistration extends LitElement {
 		const getTxnRequestResponse = (txnResponse) => {
 			if (txnResponse.success === false && txnResponse.message) {
 				this.error = true
-				this.message = txnResponse.message
+				this.message = mapNameErrorMessage(txnResponse.message)
 				throw new Error(txnResponse)
 			} else if (txnResponse.success === true && !txnResponse.data.error) {
 				this.message = this.renderSuccessUpdateText()
 				this.error = false
 			} else {
 				this.error = true
-				this.message = txnResponse.data.message
+				this.message = mapNameErrorMessage(txnResponse.data.message)
 				throw new Error(txnResponse)
 			}
 		}

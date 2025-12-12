@@ -7,6 +7,7 @@ import '@material/mwc-dialog'
 
 // Multi language support
 import { get, translate } from '../../../../core/translate'
+import { isSelectedNodePublic } from '../../../../core/src/utils/node'
 
 const parentEpml = new Epml({ type: 'WINDOW', source: window.parent })
 
@@ -223,7 +224,7 @@ class ChatModals extends LitElement {
 		}
 
 		const _computePow = async (chatBytes) => {
-			const _chatBytesArray = Object.keys(chatBytes).map(function (key) { return chatBytes[key]; })
+			const _chatBytesArray = Object.keys(chatBytes).map(function (key) { return chatBytes[key] })
 			const chatBytesArray = new Uint8Array(_chatBytesArray)
 			const chatBytesHash = new window.parent.Sha256().process(chatBytesArray).finish().result
 			const hashPtr = window.parent.sbrk(32, window.parent.heap)
@@ -279,7 +280,7 @@ class ChatModals extends LitElement {
 		const blockedAddressesUrl = `${nodeUrl}/lists/blockedAddresses?apiKey=${this.getApiKey()}`
 		const err3string = 'No regitered name'
 
-		localStorage.removeItem("ChatBlockedAddresses")
+		localStorage.removeItem('ChatBlockedAddresses')
 
 		var obj = []
 
@@ -301,7 +302,7 @@ class ChatModals extends LitElement {
 					} else {
 						obj.push(noName)
 					}
-					localStorage.setItem("ChatBlockedAddresses", JSON.stringify(obj))
+					localStorage.setItem('ChatBlockedAddresses', JSON.stringify(obj))
 				})
 			})
 		})
@@ -321,13 +322,20 @@ class ChatModals extends LitElement {
 	}
 
 	async chatBlockAddress() {
+		if (this.isPublicNode()) {
+			const msg = get('publicNode.actionBlocked')
+			snackbar.add({ labelText: `${msg}`, dismiss: true })
+			this.hideBlockUserModal()
+			return false
+		}
+
 		let address = this.toblockaddress
 
 		let items = [
 			address
 		]
 
-		let addressJsonString = JSON.stringify({ "items": items })
+		let addressJsonString = JSON.stringify({ 'items': items })
 
 		let ret = await parentEpml.request('apiCall', {
 			url: `/lists/blockedAddresses?apiKey=${this.getApiKey()}`,
@@ -343,7 +351,7 @@ class ChatModals extends LitElement {
 			this.chatBlockedAddresses.push(address)
 			this.getChatBlockedList()
 			this.hideBlockUserModal()
-			let err1string = get("blockpage.bcchange2")
+			let err1string = get('blockpage.bcchange2')
 			snackbar.add({
 				labelText: `${err1string}`,
 				dismiss: true
@@ -351,7 +359,7 @@ class ChatModals extends LitElement {
 			this.relMessages()
 		} else {
 			this.hideBlockUserModal()
-			let err2string = get("blockpage.bcchange2")
+			let err2string = get('blockpage.bcchange2')
 			snackbar.add({
 				labelText: `${err2string}`,
 				dismiss: true
@@ -365,6 +373,18 @@ class ChatModals extends LitElement {
 	getApiKey() {
 		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
 		return myNode.apiKey
+	}
+
+	isPublicNode() {
+		try {
+			const state = window.parent && window.parent.reduxStore && typeof window.parent.reduxStore.getState === 'function'
+				? window.parent.reduxStore.getState()
+				: null
+			return isSelectedNodePublic(state)
+		} catch (error) {
+			console.error(error)
+			return false
+		}
 	}
 
 	isEmptyArray(arr) {

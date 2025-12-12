@@ -13,6 +13,8 @@ import '@vaadin/button'
 
 // Multi language support
 import { get, registerTranslateConfig, translate, use } from '../../../../core/translate'
+import { getPublicNodeBlockedMessage } from '../../../../core/src/utils/i18n'
+import { isSelectedNodePublic } from '../../../../core/src/utils/node'
 registerTranslateConfig({
 	loader: lang => fetch(`/language/${lang}.json`).then(res => res.json())
 })
@@ -45,20 +47,26 @@ class BecomeMinter extends LitElement {
 		this.addressInfo = {}
 		this.rewardSharePublicKey = ''
 		this.mintingAccountData = null
+		this.blocked = false
+		this.blockedMessage = getPublicNodeBlockedMessage()
 	}
 
 	render() {
-		const findMintingAccount = this.mintingAccountData?.find((ma) => ma.recipientAccount === window.parent.reduxStore.getState().app?.selectedAddress?.address)
-		const isAlreadySponsored = this.addressInfo?.error !== 124 && this.addressInfo?.level === 0 && this.addressInfo?.blocksMinted > 0 && this.addressInfo?.blocksMinted < 7200
+		const storeState = window.parent.reduxStore.getState()
+		const selectedAddress = storeState.app && storeState.app.selectedAddress ? storeState.app.selectedAddress.address : undefined
+		const mintingAccounts = Array.isArray(this.mintingAccountData) ? this.mintingAccountData : []
+		const findMintingAccount = mintingAccounts.find((ma) => ma.recipientAccount === selectedAddress)
+		const currentAddressInfo = this.addressInfo || {}
+		const isAlreadySponsored = currentAddressInfo.error !== 124 && currentAddressInfo.level === 0 && currentAddressInfo.blocksMinted > 0 && currentAddressInfo.blocksMinted < 7200
 		return html`
 			${this.isPageLoading
-				? html`
-					<div class="loadingContainer">
-						<div class="loading"></div>
+		? html`
+						<div class="loadingContainer">
+							<div class="loading"></div>
 					</div>
 					<div class="backdrop"></div>
 				`
-			: ''}
+		: ''}
 			<div class="page-container">
 				<h1 class="header-title">
 					${translate('mintingpage.mchange32')}
@@ -67,19 +75,21 @@ class BecomeMinter extends LitElement {
 					<hr class="divider" />
 				</div>
 				${isAlreadySponsored
-				? ''
-				: html`
+		? ''
+		: html`
 					<not-sponsored
+						.blocked=${this.blocked}
+						.blockedMessage=${this.blockedMessage}
 						.atMount="${() => this.atMount()}"
 					>
 					</not-sponsored>
 				`}
 				${!isAlreadySponsored
-				? ''
-				: html`
+		? ''
+		: html`
 					<yes-sponsored
 						.rewardSharePublicKey=${this
-						.rewardSharePublicKey}
+		.rewardSharePublicKey}
 							.addressInfo=${this.addressInfo}
 							.isMinting=${!!findMintingAccount}
 					>
@@ -145,31 +155,39 @@ class BecomeMinter extends LitElement {
 
 	async getNodeInfo() {
 		return await parentEpml.request('apiCall', {
-			url: `/admin/status`
+			url: '/admin/status'
 		})
 	}
 
 	async getMintingAcccounts() {
 		return await parentEpml.request('apiCall', {
-			url: `/admin/mintingaccounts`
+			url: '/admin/mintingaccounts'
 		})
 	}
 
 	async atMount() {
 		this.changeLanguage()
 		this.isPageLoading = true
+		this.blocked = this.isPublicNode()
+		if (this.blocked) {
+			this.isPageLoading = false
+			parentEpml.request('showSnackBar', `${this.blockedMessage}`)
+		}
 
 		try {
+			const storeState = window.parent.reduxStore.getState()
+			const selectedAddress = storeState.app && storeState.app.selectedAddress ? storeState.app.selectedAddress.address : ''
 			const [nodeInfo, myRewardShareArray, mintingaccounts] =
-				await Promise.all([
-					this.getNodeInfo(),
-					this.getRewardShareRelationship(
-						window.parent.reduxStore.getState().app?.selectedAddress?.address
-					),
-					this.getMintingAcccounts()
-				])
+					await Promise.all([
+						this.getNodeInfo(),
+						this.getRewardShareRelationship(
+							selectedAddress
+						),
+						this.getMintingAcccounts()
+					])
 			this.nodeInfo = nodeInfo
-			this.rewardSharePublicKey = myRewardShareArray[0]?.rewardSharePublicKey
+			const firstRewardShare = Array.isArray(myRewardShareArray) && myRewardShareArray.length > 0 ? myRewardShareArray[0] : null
+			this.rewardSharePublicKey = firstRewardShare && firstRewardShare.rewardSharePublicKey ? firstRewardShare.rewardSharePublicKey : ''
 			this.isPageLoading = false
 			this.mintingAccountData = mintingaccounts
 			this.addressInfo = window.parent.reduxStore.getState().app.accountInfo.addressInfo
@@ -196,13 +214,27 @@ class BecomeMinter extends LitElement {
 	}
 
 	_levelUpBlocks() {
-		return (blocksNeed(0) - (this.addressInfo?.blocksMinted + this.addressInfo?.blocksMintedAdjustment)).toString()
+		const blocksMinted = this.addressInfo && typeof this.addressInfo.blocksMinted === 'number' ? this.addressInfo.blocksMinted : 0
+		const blocksMintedAdjustment = this.addressInfo && typeof this.addressInfo.blocksMintedAdjustment === 'number' ? this.addressInfo.blocksMintedAdjustment : 0
+		return (blocksNeed(0) - (blocksMinted + blocksMintedAdjustment)).toString()
 	}
 
 	// Standard functions
 	getApiKey() {
 		const myNode = window.parent.reduxStore.getState().app.nodeConfig.knownNodes[window.parent.reduxStore.getState().app.nodeConfig.node]
 		return myNode.apiKey
+	}
+
+	isPublicNode() {
+		try {
+			const state = window.parent && window.parent.reduxStore && typeof window.parent.reduxStore.getState === 'function'
+				? window.parent.reduxStore.getState()
+				: null
+			return isSelectedNodePublic(state)
+		} catch (error) {
+			console.error(error)
+			return false
+		}
 	}
 
 	isEmptyArray(arr) {
